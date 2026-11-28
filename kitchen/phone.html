@@ -152,6 +152,8 @@ const API = 'https://n8n.rainandwind.ca/webhook/';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+// Opened on the glasses (600×600 square screen)? Show the glasses Kitchen instead, keeping any ?k=.
+if (innerWidth <= 700 && innerHeight <= 700 && Math.abs(innerWidth - innerHeight) < 80) location.replace('./' + location.search);
 // Same key as the Stronger Humans page (same site, so it's usually already remembered).
 (() => { const k = new URLSearchParams(location.search).get('k'); if (k) store.set('coach.key', k); })();
 const KEY = () => store.get('coach.key') || '';
@@ -261,6 +263,7 @@ function paintShots() {
   status('scanStatus', pending ? busy(`Reading ${pending} photo${pending > 1 ? 's' : ''}… (about 5 seconds each)`) : draft.length ? `${draft.length} different items so far. Add more spots, or review.` : '');
   $('bReview').disabled = !!pending || !draft.length;
 }
+window.addEventListener('beforeunload', e => { if (draft.length) { e.preventDefault(); e.returnValue = ''; } });   // scanned but not saved yet
 $('fCam').onchange = e => e.target.files.length && scanFiles([...e.target.files], e.target);
 $('fPick').onchange = e => e.target.files.length && scanFiles([...e.target.files], e.target);
 
@@ -289,7 +292,7 @@ $('bSaveScan').onclick = async () => {
   status('rvStatus', busy('Saving this week\'s list…'));
   try {
     const d = await post('sh-pantry-save', { items: JSON.stringify(list) });
-    status('rvStatus', `Saved · ${d.count} items. Next: make this week's recipes below.`);
+    status('pStatus', `✓ Saved this week's list · ${d.count} items. Next: make this week's recipes below.`);
     $('reviewCard').classList.add('hidden'); draft = [];
     await load();
     $('bGen').scrollIntoView({ behavior: 'smooth' });

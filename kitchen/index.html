@@ -193,7 +193,7 @@ window.addEventListener('popstate', e => {
 /* ---------- data ---------- */
 let kit = null, cur = null, at = 0;
 async function load() {
-  if (!KEY()) { $('homeBody').innerHTML = `<div class="msg">This copy has no key.<br>Open Kitchen once from the address that ends in <b>?k=…</b> (same key as Stronger Humans).</div>`; return; }
+  if (!KEY()) { $('homeBody').innerHTML = `<div class="msg">Kitchen needs your private address.<br>On your phone, open the Meta AI app › Web apps, and add Kitchen using the address Claude gave you that ends in <b>?k=…</b><br>You only do this once.</div>`; return; }
   try { kit = await call('sh-kitchen'); store.set('kitchen.last', kit); }
   catch (e) {
     const saved = store.get('kitchen.last', null);
