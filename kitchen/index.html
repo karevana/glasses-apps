@@ -155,8 +155,9 @@
 
 <!-- RECIPES for a meal -->
 <section class="screen" id="pick">
-  <div class="top"><h1 class="brand" id="pickTitle"></h1><div class="sub">Pick one</div></div>
+  <div class="top"><h1 class="brand" id="pickTitle"></h1><div class="sub" id="pickSub">Pick one</div></div>
   <div class="list" id="pickList"></div>
+  <button id="bNewRec">✨ 3 new recipes</button>
 </section>
 
 <!-- RECIPE overview -->
@@ -164,9 +165,10 @@
   <div class="title" id="rTitle"></div>
   <div class="meta" id="rMeta"></div>
   <div class="scroll" id="rIng"></div>
-  <div class="row2">
-    <button class="go" id="bStart">Start cooking ▶</button>
+  <div class="row">
     <button id="bIngMore">More ▾</button>
+    <button id="bIngRead">🔊 Read</button>
+    <button class="go" id="bStart">Cook ▶</button>
   </div>
 </section>
 
@@ -280,17 +282,46 @@ function renderHome() {
   const any = kit && MEALS.some(m => (kit.recipes[m] || []).length);
   $('homeBody').innerHTML = !kit ? '' : kit.offline ? `<div class="msg err">Offline (${esc(kit.offline)}). Showing your saved recipes.</div>`
     : any ? `<div class="msg">What are we making?<br><b style="color:var(--accent)">${cap(mealNow())}</b> is up next.</div>`
-    : `<div class="msg">No recipes yet.<br>On your phone, open <b>Kitchen</b>, scan your kitchen and tap <b>New recipes</b>.</div>`;
-  $('mealBtns').innerHTML = MEALS.map(m => `<button id="m_${m}" class="${m === mealNow() ? 'go' : ''}" ${kit && (kit.recipes[m] || []).length ? '' : 'disabled'}>${cap(m)}</button>`).join('');
+    : `<div class="msg">No recipes yet.<br>Pick a meal below to make 3 recipes from your pantry.</div>`;
+  $('mealBtns').innerHTML = MEALS.map(m => `<button id="m_${m}" class="${m === mealNow() ? 'go' : ''}" ${kit && !kit.offline ? '' : (kit && (kit.recipes[m] || []).length ? '' : 'disabled')}>${cap(m)}</button>`).join('');
   MEALS.forEach(m => $('m_' + m).onclick = () => openMeal(m));
 }
+let pickMeal = 'dinner';
 function openMeal(m, fromPop) {
+  pickMeal = m;
   const list = (kit && kit.recipes[m]) || [];
   $('pickTitle').textContent = cap(m);
+  $('pickSub').textContent = list.length ? 'Pick one' : '';
+  $('bNewRec').className = list.length ? '' : 'go';
+  $('bNewRec').disabled = !!(kit && kit.offline);
   $('pickList').innerHTML = list.map((r, i) => `<button id="r_${i}"><span>${esc(r.title)}</span><small>${r.minutes} min · ${r.protein_g} g protein${r.ingredients.some(g => !g.have) ? ' · 🛒 needs ' + r.ingredients.filter(g => !g.have).length : ''}</small></button>`).join('');
   list.forEach((r, i) => $('r_' + i).onclick = () => { cur = r; at = 0; renderRecipe(); go('recipe', 'bStart'); });
-  if (fromPop) show('pick', 'r_0'); else go('pick', 'r_0', { meal: m });
+  if (!list.length) $('pickList').innerHTML = `<div class="msg">No ${m} recipes yet.<br>Pinch <b>✨ 3 new recipes</b> to make some from your pantry (about a minute).</div>`;
+  const f = list.length ? 'r_0' : 'bNewRec';
+  if (fromPop) show('pick', f); else go('pick', f, { meal: m });
 }
+
+/* ---------- new recipes from the glasses (same server call as the phone's ✨ button) ---------- */
+let making = false;
+$('bNewRec').onclick = async () => {
+  if (making) return; making = true;
+  const m = pickMeal, t0 = Date.now(), n = pItems().length;
+  const msg = () => `<div class="spin"></div>Making 3 new ${m} recipes from your pantry…<br><span style="font-size:.85em">${Math.round((Date.now() - t0) / 1000)} s · usually about a minute</span>` +
+    (n ? '' : '<br><span style="font-size:.85em">Your pantry list is empty, so they\'ll need some shopping.</span>');
+  $('workMsg').innerHTML = msg(); show('work'); keepAwake(true);
+  const tk = setInterval(() => { if (screen === 'work') $('workMsg').innerHTML = msg(); }, 1000);
+  try {
+    const d = await call('sh-recipes', { meal: m }, 150000);
+    kit.recipes[m] = d.recipes || []; store.set('kitchen.last', kit);
+    clearInterval(tk); making = false; keepAwake(false);
+    openMeal(m, true); renderHome();
+    if (autoRead) speak(`Here are 3 ${m} ideas. ` + kit.recipes[m].map((r, i) => `${i + 1}. ${r.title}`).join('. '));
+  } catch (e) {
+    clearInterval(tk); making = false; keepAwake(false);
+    $('workMsg').innerHTML = `<span class="err">Couldn't make recipes: ${esc(e.message)}</span>`;
+    setTimeout(() => openMeal(m, true), 3000);
+  }
+};
 
 /* ---------- recipe overview ---------- */
 function renderRecipe() {
@@ -301,11 +332,15 @@ function renderRecipe() {
   setTimeout(() => { $('bIngMore').disabled = $('rIng').scrollHeight <= $('rIng').clientHeight + 4; }, 0);
 }
 $('bIngMore').onclick = () => { const s = $('rIng'); s.scrollTop = s.scrollTop + s.clientHeight >= s.scrollHeight - 4 ? 0 : s.scrollTop + s.clientHeight * .8; };
-$('bStart').onclick = () => { at = 0; renderStep(); go('step', 'bNextStep', { at: 0 }); keepAwake(true); };
+$('bIngRead').onclick = () => speak(`${cur.title}. ${cur.minutes} minutes. You'll need: ` + cur.ingredients.map(g => `${g.amount ? g.amount + ' ' : ''}${g.name}${g.have ? '' : ', which you need to buy'}`).join('; ') + '.');
+$('bStart').onclick = () => { stopReading(); at = 0; renderStep(); go('step', 'bNextStep', { at: 0 }); keepAwake(true); if (autoRead) readStep(); };
 
 /* ---------- steps ---------- */
+let autoRead = store.get('kitchen.autoRead', true);
+function readStep() { if (cur && cur.steps[at]) speak(`Step ${at + 1}. ${cur.steps[at].text}`); }
 function renderStep() {
   const s = cur.steps[at];
+  $('bReadStep').textContent = autoRead ? '🔊 On' : '🔇 Off';
   $('sNo').textContent = `STEP ${at + 1} OF ${cur.steps.length}`;
   $('sDots').innerHTML = cur.steps.map((x, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('');
   const t = $('sText'); t.textContent = s.text;
@@ -320,13 +355,13 @@ function renderStep() {
 }
 function nextStep() {
   stopReading();
-  if (at < cur.steps.length - 1) { at++; replace({ screen: 'step', at }); renderStep(); $('bNextStep').focus(); }
+  if (at < cur.steps.length - 1) { at++; replace({ screen: 'step', at }); renderStep(); $('bNextStep').focus(); if (autoRead) readStep(); }
   else finishCooking();
 }
-function prevStep() { stopReading(); if (at > 0) { at--; replace({ screen: 'step', at }); renderStep(); } }
+function prevStep() { stopReading(); if (at > 0) { at--; replace({ screen: 'step', at }); renderStep(); if (autoRead) readStep(); } }
 $('bNextStep').onclick = nextStep;
 $('bPrevStep').onclick = prevStep;
-$('bReadStep').onclick = () => speak(`Step ${at + 1}. ${cur.steps[at].text}`);
+$('bReadStep').onclick = () => { autoRead = !autoRead; store.set('kitchen.autoRead', autoRead); renderStep(); if (autoRead) readStep(); else stopReading(); };
 $('bTimer').onclick = () => { const s = cur.steps[at]; if (timers.some(x => x.step === at && x.recipe === cur.id && !x.done)) return; startTimer(s.timer_min, `Step ${at + 1}`, at); renderStep(); $('bNextStep').focus(); };
 
 /* ---------- timers: several can run; they keep going across steps ---------- */
