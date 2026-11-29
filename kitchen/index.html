@@ -92,8 +92,20 @@
   .iname { font-size: calc(var(--u) * 7); font-weight: 800; line-height: 1.1; }
   .imeta { color: var(--dim); font-size: calc(var(--u) * 4.4); }
   .imeta b { color: var(--text); }
+  /* dictation box: pinch it and the glasses' own dictation fills it (same as Stronger Humans' Log meal) */
+  .label { color: var(--dim); font-size: calc(var(--u) * 4); }
+  #dIn { width: 100%; font: inherit; color: var(--text); background: #0d0d0d; border: calc(var(--u) * .5) solid #444; border-radius: calc(var(--u) * 2.5);
+    padding: calc(var(--u) * 3); font-size: calc(var(--u) * 5); }
+  #dIn::placeholder { color: #7d8a90; }
+  #dIn:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 calc(var(--u) * .6) var(--focus); }
+  .chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: calc(var(--u) * 1.2); }
+  .chips button { font-size: calc(var(--u) * 3.3); padding: calc(var(--u) * 1.8) 0; font-weight: 600; }
+  .chips button.on { background: var(--accent); color: #032019; border-color: var(--accent); }
+  .prev { flex: 1; min-height: 0; overflow: hidden; color: var(--dim); font-size: calc(var(--u) * 4); line-height: 1.4; }
+  .prev b { color: var(--text); } .prev em { font-style: normal; color: var(--accent); }
   .igrid button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .igrid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.6); margin-top: auto; }
+  .igrid .full { grid-column: 1 / -1; }
 
 </style>
 </head>
@@ -112,7 +124,19 @@
 <section class="screen" id="pantry">
   <div class="top"><h1 class="brand">Pantry</h1><div class="saved" id="pSaved"></div></div>
   <div class="plist" id="pList"></div>
-  <div class="say" id="pSay">To add, say <b>“add milk and 6 eggs to my fridge”</b></div>
+  <button class="go" id="bPAdd">🎤 Add items</button>
+</section>
+
+<!-- DICTATE: add items, or change one item's amount -->
+<section class="screen" id="dict">
+  <div class="label" id="dLbl">Add to your pantry</div>
+  <input id="dIn" type="text" maxlength="400" placeholder="Pinch, then say it" autocomplete="off">
+  <div class="chips" id="dLocs"></div>
+  <div class="prev" id="dPrev"></div>
+  <div class="row2">
+    <button class="go" id="dOk">Add</button>
+    <button id="dBack">Back</button>
+  </div>
 </section>
 
 <!-- PANTRY item -->
@@ -120,12 +144,12 @@
   <div class="top"><div class="sub" id="iLoc"></div><div class="saved" id="iSaved"></div></div>
   <div class="iname" id="iName"></div>
   <div class="imeta" id="iAmt"></div>
-  <div class="say">To change the amount, say <b>“set <span id="iSayName"></span> to …”</b></div>
   <div class="igrid">
+    <button id="bIAmt">🎤 Amount</button>
     <button id="bILow">Running low</button>
     <button id="bIMove">Move ›</button>
     <button id="bIGone">✕ Used up</button>
-    <button class="go" id="bIDone">Done</button>
+    <button class="go full" id="bIDone">Done</button>
   </div>
 </section>
 
@@ -226,6 +250,7 @@ window.addEventListener('popstate', e => {
   stopReading();
   const s = (e.state && e.state.screen) || 'home';
   if (s === 'pantry') { renderPantry(); show('pantry', pantryFocus()); }
+  else if (s === 'dict') { show('dict', 'dIn'); }
   else if (s === 'item') { renderItem(); show('item', 'bIDone'); }
   else if (s === 'pick') { openMeal(e.state.meal, true); }
   else if (s === 'recipe' && cur) { renderRecipe(); show('recipe', 'bStart'); }
@@ -398,22 +423,21 @@ function renderPantry(focusName) {
     const low = /^low\b/i.test(p.amount || '');
     html += `<button id="p_${i}" class="${low ? 'low' : ''}"><span>${esc(p.item)}</span><small>${esc(p.amount || '')}</small></button>`;
   });
-  $('pList').innerHTML = html || `<div class="msg">Your pantry list is empty.<br>Say <b>“add eggs, milk and oats to my pantry”</b>, or scan on your phone.</div>`;
+  $('pList').innerHTML = html || `<div class="msg">Your pantry list is empty.<br>Pinch <b>🎤 Add items</b> and say what you have, or scan on your phone.</div>`;
   pView.forEach((p, i) => $('p_' + i).onclick = () => { pSel = p.item; renderItem(); go('item', 'bIDone'); });
-  $('pSay').classList.toggle('hidden', !pView.length);
   paintSaved();
   if (focusName && screen === 'pantry') { const i = pView.findIndex(p => p.item === focusName); if (i >= 0) setTimeout(() => $('p_' + i).focus(), 0); }
 }
-const pantryFocus = () => { const i = pSel ? pView.findIndex(p => p.item === pSel) : -1; return pView.length ? 'p_' + Math.max(0, i) : null; };
+const pantryFocus = () => { const i = pSel ? pView.findIndex(p => p.item === pSel) : -1; return pView.length ? 'p_' + Math.max(0, i) : 'bPAdd'; };
 function openPantry() { renderPantry(); go('pantry', pantryFocus()); }
 $('bPantry').onclick = () => { pSel = null; openPantry(); };
 
 function renderItem() {
   const p = findItem(pSel);
   if (!p) { $('iName').textContent = pSel || ''; $('iAmt').textContent = 'Removed from your list.'; $('iLoc').textContent = '';
-    ['bILow', 'bIMove', 'bIGone'].forEach(id => $(id).disabled = true); return; }
-  ['bILow', 'bIMove', 'bIGone'].forEach(id => $(id).disabled = false);
-  $('iName').textContent = p.item; $('iSayName').textContent = p.item;
+    ['bIAmt', 'bILow', 'bIMove', 'bIGone'].forEach(id => $(id).disabled = true); return; }
+  ['bIAmt', 'bILow', 'bIMove', 'bIGone'].forEach(id => $(id).disabled = false);
+  $('iName').textContent = p.item;
   $('iLoc').textContent = (p.location || 'Other').toUpperCase();
   $('iAmt').innerHTML = p.amount ? `Amount: <b>${esc(p.amount)}</b>` : 'No amount noted';
   const low = /^low\b/i.test(p.amount || '');
@@ -468,12 +492,85 @@ function paintSaved() {
 function renderHomeCount() { const n = pItems().length; $('pantryCount').textContent = kit ? `${n} item${n === 1 ? '' : 's'} ›` : ''; }
 window.addEventListener('pagehide', () => { if (pOps.length) savePantry(); });
 
+/* ---------- dictation: pinch the box, the glasses' dictation types what you say ----------
+   "milk, 6 eggs and 2 kg rice in the fridge" -> milk · eggs (6) · rice (2 kg). No server needed. */
+const WORDNUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, a: 1, an: 1 };
+const UNIT = '(?:kg|kgs|kilos?|kilograms?|g|grams?|lbs?|pounds?|oz|ounces?|l|litres?|liters?|ml|cans?|tins?|jars?|bags?|boxes?|bottles?|packs?|packages?|cartons?|tubs?|containers?|loaf|loaves|bunch(?:es)?|heads?|dozen|cups?|blocks?|bars?|pieces?|slices?|rolls?|sticks?|bulbs?|cloves?)';
+const AMT_RE = new RegExp(`^((?:\\d+(?:[.,/]\\d+)?|${Object.keys(WORDNUM).join('|')}|half(?: a)?|a couple(?: of)?|a few|a dozen|some)(?:\\s*${UNIT}\\b)?)(?:\\s+of)?\\s+(.+)$`, 'i');
+function parseItems(text) {
+  let t = ' ' + String(text || '').toLowerCase().replace(/[.!?]+$/, '') + ' ', loc = '';
+  const lm = t.match(/\s(?:to|in|into|for|on)\s+(?:the\s+|my\s+)?(fridge|refrigerator|freezer|pantry|cupboards?|counter)\b/);
+  if (lm) { loc = { refrigerator: 'Fridge', cupboards: 'Cupboard' }[lm[1]] || cap(lm[1]); t = t.replace(lm[0], ' '); }
+  t = t.replace(/^\s*(please\s+)?(add|put|i bought|we bought|i got|we got|i have|we have)\s+/, ' ');
+  const out = [];
+  for (let part of t.split(/,|;|\band\b|\bplus\b|\balso\b|\n/)) {
+    part = part.replace(/\s+/g, ' ').trim().replace(/^(the|some more|more)\s+/, '');
+    if (!part) continue;
+    let amount = '', name = part;
+    const m = part.match(AMT_RE);
+    if (m && !/^(a|an)$/.test(m[1].trim()) ) { amount = m[1].trim(); name = m[2]; }
+    else if (m) name = m[2];   // "a melon" -> melon
+    amount = amount.replace(/^(\w+)/, w => WORDNUM[w] != null && !/^(a|an)$/.test(w) ? String(WORDNUM[w]) : w).replace(/^a dozen$/, '12');
+    name = name.replace(/^(of|the)\s+/, '').trim().slice(0, 60);
+    if (name && name.length > 1) out.push({ name, amount: amount.slice(0, 40) });
+  }
+  return { items: out, loc };
+}
+let dMode = 'add', dLoc = 'Auto';
+const DLOCS = ['Auto', 'Fridge', 'Freezer', 'Pantry', 'Cupboard'];
+function openDictate(mode) {
+  dMode = mode; dLoc = 'Auto'; $('dIn').value = '';
+  if (mode === 'add') {
+    $('dLbl').textContent = 'Add to your pantry'; $('dOk').textContent = 'Add';
+    $('dLocs').classList.remove('hidden');
+    $('dLocs').innerHTML = DLOCS.map(l => `<button data-l="${l}">${l}</button>`).join('');
+    $('dLocs').querySelectorAll('button').forEach(b => b.onclick = () => { dLoc = b.dataset.l; paintDict(); });
+  } else {
+    const p = findItem(pSel);
+    $('dLbl').innerHTML = `New amount for <b style="color:var(--text)">${esc(p ? p.item : '')}</b>`; $('dOk').textContent = 'Save';
+    $('dLocs').classList.add('hidden');
+  }
+  paintDict(); go('dict', 'dIn');
+}
+function paintDict() {
+  $('dLocs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.l === dLoc));
+  const t = $('dIn').value.trim();
+  if (dMode === 'amount') { $('dPrev').innerHTML = t ? `Will set to <b>${esc(t)}</b>` : 'Pinch the box and say it, e.g. <b>“4”</b>, <b>“half a bag”</b> or <b>“low”</b>.'; return; }
+  if (!t) { $('dPrev').innerHTML = 'Pinch the box and say what you have, e.g.<br><b>“milk, 6 eggs and 2 kg of rice”</b><br>Say <b>“in the freezer”</b> or pick a place above, or leave it on Auto.'; return; }
+  const { items, loc } = parseItems(t);
+  $('dPrev').innerHTML = items.length ? 'Will add: ' + items.map(i => `<b>${esc(i.name)}</b>${i.amount ? ` (${esc(i.amount)})` : ''} <em>${esc(dLoc !== 'Auto' ? dLoc : loc || guessLoc(i.name))}</em>`).join(' · ') : 'I couldn\'t pick out any items. Try again.';
+}
+$('dIn').addEventListener('input', paintDict);
+$('dIn').addEventListener('change', () => { paintDict(); if ($('dIn').value.trim()) $('dOk').focus(); });
+$('dIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('dOk').click(); } });
+$('dBack').onclick = () => history.back();
+$('bPAdd').onclick = () => openDictate('add');
+$('bIAmt').onclick = () => { if (findItem(pSel)) openDictate('amount'); };
+$('dOk').onclick = () => {
+  const t = $('dIn').value.trim();
+  if (!t) { $('dPrev').innerHTML = '<span class="err">Nothing heard yet. Pinch the box, say it, then press ' + $('dOk').textContent + '.</span>'; $('dIn').focus(); return; }
+  if (dMode === 'amount') {
+    const p = findItem(pSel); if (p) edit({ op: 'set', item: p.item, amount: t.replace(/[.!?]+$/, '').slice(0, 40) });
+    history.back(); return;
+  }
+  const { items, loc } = parseItems(t);
+  if (!items.length) { paintDict(); return; }
+  let first = '';
+  for (const i of items) {
+    const had = pItems().find(p => norm(p.item) === norm(i.name));
+    const where = dLoc !== 'Auto' ? dLoc : loc;
+    edit({ op: had ? 'set' : 'add', item: had ? had.item : i.name, amount: i.amount || undefined, location: where || (had ? '' : guessLoc(i.name)) });
+    first = first || (had ? had.item : i.name);
+  }
+  pSel = first; history.back();   // back to the list, on the first item added
+};
+
 /* ---------- arrow keys: nearest button in that direction ---------- */
 document.addEventListener('keydown', e => {
   const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (!dir) return;
   const scr = document.querySelector('.screen.active');
-  const els = scr ? [...scr.querySelectorAll('button')].filter(b => !b.disabled && b.offsetParent !== null) : [];
+  const els = scr ? [...scr.querySelectorAll('button, input')].filter(b => !b.disabled && b.offsetParent !== null) : [];
   if (!els.length) return;
   e.preventDefault();
   const curEl = els.includes(document.activeElement) ? document.activeElement : null;
