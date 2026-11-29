@@ -76,6 +76,25 @@
   .toggles button { font-size: calc(var(--u) * 3.8); text-align: left; }
   .toggles button.on { background: #2b1a08; border-color: var(--warm); }
   .big { font-size: calc(var(--u) * 5.2); font-weight: 800; text-align: center; }
+  /* pantry */
+  #bPantry { display: flex; justify-content: space-between; align-items: center; }
+  #bPantry small { color: var(--dim); font-weight: 600; font-size: calc(var(--u) * 3.8); }
+  .plist { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: calc(var(--u) * 1.4); }
+  .plist::-webkit-scrollbar { display: none; }
+  .plist .grp { color: var(--accent); font-size: calc(var(--u) * 3.6); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; margin-top: calc(var(--u) * 1.2); }
+  .plist button { flex: 0 0 auto; display: flex; justify-content: space-between; align-items: baseline; gap: calc(var(--u) * 2); text-align: left; padding: calc(var(--u) * 1.8) calc(var(--u) * 2.4); font-size: calc(var(--u) * 4.6); }
+  .plist button small { color: var(--dim); font-weight: 600; font-size: calc(var(--u) * 3.6); white-space: nowrap; }
+  .plist button.low small { color: var(--warm); }
+  .say { color: var(--dim); font-size: calc(var(--u) * 3.7); line-height: 1.35; text-align: center; }
+  .say b { color: var(--text); }
+  .saved { font-size: calc(var(--u) * 3.6); color: var(--dim); }
+  .saved.ok { color: var(--accent); } .saved.bad { color: #ffb4b4; }
+  .iname { font-size: calc(var(--u) * 7); font-weight: 800; line-height: 1.1; }
+  .imeta { color: var(--dim); font-size: calc(var(--u) * 4.4); }
+  .imeta b { color: var(--text); }
+  .igrid button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .igrid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.6); margin-top: auto; }
+
 </style>
 </head>
 <body>
@@ -85,7 +104,29 @@
 <section class="screen active" id="home">
   <div class="top"><h1 class="brand">Kitchen</h1><div class="sub" id="homeSub"></div></div>
   <div id="homeBody" class="list"><div class="msg"><div class="spin"></div>Getting this week's recipes…</div></div>
+  <button id="bPantry"><span>🥫 Pantry</span><small id="pantryCount"></small></button>
   <div class="meals" id="mealBtns"></div>
+</section>
+
+<!-- PANTRY list: pinch an item to change it; add by voice -->
+<section class="screen" id="pantry">
+  <div class="top"><h1 class="brand">Pantry</h1><div class="saved" id="pSaved"></div></div>
+  <div class="plist" id="pList"></div>
+  <div class="say" id="pSay">To add, say <b>“add milk and 6 eggs to my fridge”</b></div>
+</section>
+
+<!-- PANTRY item -->
+<section class="screen" id="item">
+  <div class="top"><div class="sub" id="iLoc"></div><div class="saved" id="iSaved"></div></div>
+  <div class="iname" id="iName"></div>
+  <div class="imeta" id="iAmt"></div>
+  <div class="say">To change the amount, say <b>“set <span id="iSayName"></span> to …”</b></div>
+  <div class="igrid">
+    <button id="bILow">Running low</button>
+    <button id="bIMove">Move ›</button>
+    <button id="bIGone">✕ Used up</button>
+    <button class="go" id="bIDone">Done</button>
+  </div>
 </section>
 
 <!-- RECIPES for a meal -->
@@ -184,7 +225,9 @@ const replace = st => history.replaceState(Object.assign({ depth: depth() }, st)
 window.addEventListener('popstate', e => {
   stopReading();
   const s = (e.state && e.state.screen) || 'home';
-  if (s === 'pick') { openMeal(e.state.meal, true); }
+  if (s === 'pantry') { renderPantry(); show('pantry', pantryFocus()); }
+  else if (s === 'item') { renderItem(); show('item', 'bIDone'); }
+  else if (s === 'pick') { openMeal(e.state.meal, true); }
   else if (s === 'recipe' && cur) { renderRecipe(); show('recipe', 'bStart'); }
   else if (s === 'step' && cur) { at = e.state.at || 0; renderStep(); show('step', 'bNextStep'); }
   else { renderHome(); show('home', homeFocus()); }
@@ -206,7 +249,9 @@ const mealNow = () => { const h = new Date().getHours(); return h < 10 ? 'breakf
 const homeFocus = () => 'm_' + mealNow();
 function renderHome() {
   const n = kit ? kit.pantry.items.length : 0;
-  $('homeSub').textContent = kit ? `${n} in pantry` : '';
+  $('homeSub').textContent = '';
+  $('pantryCount').textContent = kit ? `${n} item${n === 1 ? '' : 's'} ›` : '';
+  $('bPantry').disabled = !kit;
   const any = kit && MEALS.some(m => (kit.recipes[m] || []).length);
   $('homeBody').innerHTML = !kit ? '' : kit.offline ? `<div class="msg err">Offline (${esc(kit.offline)}). Showing your saved recipes.</div>`
     : any ? `<div class="msg">What are we making?<br><b style="color:var(--accent)">${cap(mealNow())}</b> is up next.</div>`
@@ -331,6 +376,98 @@ $('bUsedSave').onclick = async () => {
 $('bUsedSkip').onclick = () => history.back();
 $('bFinish').onclick = () => { stopReading(); const d = depth(); if (d > 0) history.go(-d); else { renderHome(); show('home', homeFocus()); } };   // back to Kitchen home
 
+/* ---------- pantry on the glasses: see, change, add by voice ----------
+   Changes are kept as a small list of edits and saved a couple of seconds after the last one.
+   Saving re-reads the newest list first and applies the edits to it, so a change made on the
+   phone in the meantime isn't lost. Each save is a new snapshot in the Pantry tab (sh-pantry-save). */
+const LOCS = ['Fridge', 'Freezer', 'Pantry', 'Cupboard', 'Counter', 'Other'];
+const pItems = () => (kit && kit.pantry.items) || [];
+const findItem = name => { const n = norm(name); return pItems().find(p => norm(p.item) === n) || pItems().find(p => n && (norm(p.item).includes(n) || n.includes(norm(p.item)))); };
+const guessLoc = name => /frozen|ice cream|popsicle/i.test(name) ? 'Freezer'
+  : /milk|cream|cheese|yog|butter|egg|chicken|beef|pork|turkey|fish|salmon|shrimp|ham|bacon|sausage|tofu|lettuce|spinach|berr|juice|deli|hummus|salsa/i.test(name) ? 'Fridge' : 'Pantry';
+let pView = [], pSel = null, pOps = [], pTimer = 0, pSaving = false;
+
+function sortedPantry() { return pItems().slice().sort((a, b) => (LOCS.indexOf(a.location) - LOCS.indexOf(b.location)) || a.item.localeCompare(b.item)); }
+function renderPantry(focusName) {
+  const a = document.activeElement;   // keep the highlight on the same item when the list is redrawn
+  if (!focusName && a && a.id && a.id.startsWith('p_') && pView[+a.id.slice(2)]) focusName = pView[+a.id.slice(2)].item;
+  pView = sortedPantry();
+  let html = '', last = '';
+  pView.forEach((p, i) => {
+    if (p.location !== last) { last = p.location; html += `<div class="grp">${esc(p.location || 'Other')}</div>`; }
+    const low = /^low\b/i.test(p.amount || '');
+    html += `<button id="p_${i}" class="${low ? 'low' : ''}"><span>${esc(p.item)}</span><small>${esc(p.amount || '')}</small></button>`;
+  });
+  $('pList').innerHTML = html || `<div class="msg">Your pantry list is empty.<br>Say <b>“add eggs, milk and oats to my pantry”</b>, or scan on your phone.</div>`;
+  pView.forEach((p, i) => $('p_' + i).onclick = () => { pSel = p.item; renderItem(); go('item', 'bIDone'); });
+  $('pSay').classList.toggle('hidden', !pView.length);
+  paintSaved();
+  if (focusName && screen === 'pantry') { const i = pView.findIndex(p => p.item === focusName); if (i >= 0) setTimeout(() => $('p_' + i).focus(), 0); }
+}
+const pantryFocus = () => { const i = pSel ? pView.findIndex(p => p.item === pSel) : -1; return pView.length ? 'p_' + Math.max(0, i) : null; };
+function openPantry() { renderPantry(); go('pantry', pantryFocus()); }
+$('bPantry').onclick = () => { pSel = null; openPantry(); };
+
+function renderItem() {
+  const p = findItem(pSel);
+  if (!p) { $('iName').textContent = pSel || ''; $('iAmt').textContent = 'Removed from your list.'; $('iLoc').textContent = '';
+    ['bILow', 'bIMove', 'bIGone'].forEach(id => $(id).disabled = true); return; }
+  ['bILow', 'bIMove', 'bIGone'].forEach(id => $(id).disabled = false);
+  $('iName').textContent = p.item; $('iSayName').textContent = p.item;
+  $('iLoc').textContent = (p.location || 'Other').toUpperCase();
+  $('iAmt').innerHTML = p.amount ? `Amount: <b>${esc(p.amount)}</b>` : 'No amount noted';
+  const low = /^low\b/i.test(p.amount || '');
+  $('bILow').textContent = low ? '✓ Running low' : 'Running low'; $('bILow').classList.toggle('tm', low);
+  const nx = LOCS[(LOCS.indexOf(p.location) + 1) % LOCS.length];
+  $('bIMove').textContent = `To ${nx} ›`;
+  paintSaved();
+}
+// "low" is kept in the amount so the phone page and recipes see it too.
+$('bILow').onclick = () => { const p = findItem(pSel); if (!p) return; const low = /^low\b/i.test(p.amount || '');
+  edit({ op: 'set', item: p.item, amount: low ? (p.amount.replace(/^low\s*(\((.*)\))?/i, '$2').trim()) : ('low' + (p.amount ? ` (${p.amount})` : '')) }); renderItem(); };
+$('bIMove').onclick = () => { const p = findItem(pSel); if (!p) return; edit({ op: 'set', item: p.item, location: LOCS[(LOCS.indexOf(p.location) + 1) % LOCS.length] }); renderItem(); };
+$('bIGone').onclick = () => { const p = findItem(pSel); if (!p) return;
+  const v = sortedPantry(), i = v.indexOf(p), next = v[i + 1] || v[i - 1];   // land on the neighbour in the list
+  edit({ op: 'del', item: p.item }); pSel = next ? next.item : null; history.back(); };
+$('bIDone').onclick = () => history.back();
+
+// Apply one edit to a list of items (used now on the screen, and again on the fresh list when saving).
+function applyOp(list, o) {
+  const n = norm(o.item), i = list.findIndex(p => norm(p.item) === n);
+  if (o.op === 'del') { if (i >= 0) list.splice(i, 1); return list; }
+  if (o.op === 'add' && i < 0) { list.push({ item: o.item, amount: o.amount || '', location: o.location || guessLoc(o.item), category: o.category || 'other' }); return list; }
+  if (i >= 0) { const p = list[i]; if (o.amount != null && o.amount !== '') p.amount = o.amount; else if (o.op === 'set' && o.amount === '') p.amount = ''; if (o.location) p.location = o.location; }
+  return list;
+}
+function edit(o) {
+  if (!kit) return;
+  applyOp(kit.pantry.items, o); pOps.push(o); store.set('kitchen.last', kit);
+  $('pantryCount').textContent = `${pItems().length} items ›`;
+  clearTimeout(pTimer); pTimer = setTimeout(savePantry, 2500); paintSaved();
+}
+async function savePantry() {
+  if (pSaving) { pTimer = setTimeout(savePantry, 1000); return; }
+  if (!pOps.length) return;
+  const ops = pOps; pOps = []; pSaving = true; paintSaved();
+  try {
+    const fresh = await call('sh-kitchen');                       // newest list (the phone may have changed it)
+    let items = fresh.pantry.items; ops.forEach(o => applyOp(items, o));
+    await call('sh-pantry-save', { items: JSON.stringify(items) });
+    pOps.forEach(o => applyOp(items, o));                         // edits made while saving stay on screen
+    fresh.pantry.items = items; kit = Object.assign(kit, { pantry: fresh.pantry }); store.set('kitchen.last', kit);
+    pSaving = false; pErr = ''; pSavedAt = Date.now();
+  } catch (e) { pOps = ops.concat(pOps); pSaving = false; pErr = e.message; pTimer = setTimeout(savePantry, 15000); }
+  if (screen === 'pantry') renderPantry(); else if (screen === 'item') renderItem(); else paintSaved();
+  renderHomeCount();
+}
+let pErr = '', pSavedAt = 0;
+function paintSaved() {
+  const t = pSaving || (pOps.length && !pErr) ? ['', 'Saving…'] : pErr ? ['bad', 'Not saved yet · will retry'] : pSavedAt ? ['ok', '✓ Saved'] : ['', ''];
+  ['pSaved', 'iSaved'].forEach(id => { $(id).className = 'saved ' + t[0]; $(id).textContent = t[1]; });
+}
+function renderHomeCount() { const n = pItems().length; $('pantryCount').textContent = kit ? `${n} item${n === 1 ? '' : 's'} ›` : ''; }
+window.addEventListener('pagehide', () => { if (pOps.length) savePantry(); });
+
 /* ---------- arrow keys: nearest button in that direction ---------- */
 document.addEventListener('keydown', e => {
   const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -349,7 +486,7 @@ document.addEventListener('keydown', e => {
   }).filter(c => c.along > 1);
   const pool = cand.some(c => c.perp <= c.along) ? cand.filter(c => c.perp <= c.along) : cand;
   pool.sort((a, b) => a.score - b.score);
-  if (pool[0]) pool[0].b.focus();
+  if (pool[0]) { pool[0].b.focus(); if (pool[0].b.closest('.plist')) pool[0].b.scrollIntoView({ block: 'nearest' }); }
 });
 
 /* ---------- voice tools for Meta AI (WebMCP) ---------- */
@@ -369,6 +506,49 @@ document.addEventListener('keydown', e => {
       execute: async ({ minutes, label }) => { const m = Math.max(0.5, Math.min(240, Number(minutes) || 0)); startTimer(m, label || `${m} min`, -1); return reply(`Timer set for ${m} minutes.`); } },
     { name: 'list_recipes', description: "Kitchen: list this week's recipes for breakfast, lunch or dinner.", inputSchema: { type: 'object', properties: { meal: { type: 'string', enum: MEALS } } },
       execute: async ({ meal } = {}) => { const m = meal || mealNow(); const l = (kit && kit.recipes[m]) || []; if (!l.length) return reply(`No ${m} recipes yet.`); openMeal(m); return reply(l.map((r, i) => `${i + 1}. ${r.title}, ${r.minutes} minutes, ${r.protein_g} grams protein`).join('. ')); } },
+    { name: 'add_pantry_items', description: "Kitchen: add food to Karen's pantry list (the food she has at home). Use for 'add milk and eggs to my fridge', 'I bought chicken'. Give each item a short lower-case name, an amount if she said one, and where it's kept.",
+      inputSchema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
+        name: { type: 'string', description: 'e.g. eggs, chicken thighs, rolled oats' }, amount: { type: 'string', description: 'e.g. 6, 2 L, half a bag' },
+        location: { type: 'string', enum: LOCS, description: 'Where it is kept. Guess Fridge for dairy, eggs, meat and fresh produce; Freezer for frozen food; otherwise Pantry.' } }, required: ['name'] } } }, required: ['items'] },
+      execute: async ({ items } = {}) => {
+        if (!kit) return reply('Kitchen is still loading. Try again in a moment.');
+        const list = (Array.isArray(items) ? items : []).filter(i => i && i.name);
+        if (!list.length) return reply('Which items should I add?');
+        const added = [], updated = [];
+        for (const i of list) { const name = String(i.name).trim().toLowerCase().slice(0, 60); const had = !!pItems().find(p => norm(p.item) === norm(name));
+          edit({ op: had ? 'set' : 'add', item: had ? pItems().find(p => norm(p.item) === norm(name)).item : name, amount: i.amount ? String(i.amount).slice(0, 40) : undefined, location: LOCS.includes(i.location) ? i.location : (had ? '' : guessLoc(name)) });
+          (had ? updated : added).push(name); }
+        if (screen === 'pantry') renderPantry(added[0] || updated[0]); else { pSel = null; openPantry(); renderPantry(added[0] || updated[0]); }
+        return reply([added.length ? 'Added ' + added.join(', ') : '', updated.length ? 'updated ' + updated.join(', ') : ''].filter(Boolean).join('; ') + '.');
+      } },
+    { name: 'remove_pantry_items', description: "Kitchen: take items off Karen's pantry list, e.g. 'we're out of milk', 'I used up the spinach'.",
+      inputSchema: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } } }, required: ['names'] },
+      execute: async ({ names } = {}) => {
+        if (!kit) return reply('Kitchen is still loading.');
+        const gone = [], missing = [];
+        for (const n of (names || [])) { const p = findItem(n); if (p) { edit({ op: 'del', item: p.item }); gone.push(p.item); } else missing.push(n); }
+        if (screen === 'pantry') renderPantry(); else if (screen === 'item') renderItem();
+        return reply([gone.length ? 'Removed ' + gone.join(', ') + '.' : '', missing.length ? `${missing.join(', ')} ${missing.length > 1 ? "aren't" : "isn't"} on the list.` : ''].filter(Boolean).join(' '));
+      } },
+    { name: 'update_pantry_item', description: "Kitchen: change the amount or place of something on Karen's pantry list, e.g. 'set eggs to 4', 'milk is running low', 'the bread is in the freezer'. For running low, set amount to 'low'.",
+      inputSchema: { type: 'object', properties: { name: { type: 'string' }, amount: { type: 'string' }, location: { type: 'string', enum: LOCS } }, required: ['name'] },
+      execute: async ({ name, amount, location } = {}) => {
+        if (!kit) return reply('Kitchen is still loading.');
+        const p = findItem(name); if (!p) return reply(`${name} isn't on the list. Say "add ${name}" to add it.`);
+        edit({ op: 'set', item: p.item, amount: amount != null ? String(amount).slice(0, 40) : undefined, location: LOCS.includes(location) ? location : '' });
+        if (screen === 'pantry') renderPantry(p.item); else if (screen === 'item') renderItem();
+        return reply(`${p.item}: ${p.amount || 'no amount'}, in the ${p.location.toLowerCase()}.`);
+      } },
+    { name: 'show_pantry', description: "Kitchen: show Karen's pantry list on the glasses and say what's on it, optionally only one place (e.g. what's in the fridge).",
+      inputSchema: { type: 'object', properties: { location: { type: 'string', enum: LOCS } } },
+      execute: async ({ location } = {}) => {
+        if (!kit) return reply('Kitchen is still loading.');
+        if (screen !== 'pantry') { pSel = null; openPantry(); }
+        const l = sortedPantry().filter(p => !location || p.location === location);
+        if (!l.length) return reply(location ? `Nothing listed in the ${location.toLowerCase()}.` : 'The pantry list is empty.');
+        if (location) { const i = pView.findIndex(p => p.location === location); if (i >= 0) { $('p_' + i).focus(); $('p_' + i).scrollIntoView({ block: 'start' }); } }
+        return reply(`${l.length} item${l.length === 1 ? '' : 's'}${location ? ' in the ' + location.toLowerCase() : ''}: ` + l.map(p => p.item + (p.amount ? ` (${p.amount})` : '')).join(', ') + '.');
+      } },
   ];
   for (const t of tools) { try { mc.registerTool(t); } catch (e) {} }
 })();
