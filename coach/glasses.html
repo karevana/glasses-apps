@@ -40,7 +40,8 @@
   .msg b { color: var(--text); }
   .err { color: #ff9a9a; }
   .hidden { display: none !important; }
-  #bStack:not(.hidden) + .row { margin-top: 0; }
+  #bStack:not(.hidden) + .row, #bDiary:not(.hidden) + .row { margin-top: 0; }
+  #bDiary { margin-top: auto; background: #0d1530; border-color: #8fa8ff; }
   /* day switcher: ◀ / ▶ step through the last 14 days to fill in a missed day */
   .daybar { display: grid; grid-template-columns: calc(var(--u) * 13) 1fr calc(var(--u) * 13); gap: calc(var(--u) * 1.8); align-items: center; }
   .daybar button { padding: calc(var(--u) * 1.6) 0; font-size: calc(var(--u) * 4.4); }
@@ -60,9 +61,9 @@
 
   /* log */
   .label { color: var(--dim); font-size: calc(var(--u) * 4); }
-  #words { width: 100%; background: #0d0d0d; border: calc(var(--u) * .5) solid #444; border-radius: calc(var(--u) * 2.5);
+  #words, #note { width: 100%; background: #0d0d0d; border: calc(var(--u) * .5) solid #444; border-radius: calc(var(--u) * 2.5);
     padding: calc(var(--u) * 3); font-size: calc(var(--u) * 5); }
-  #words::placeholder { color: #7d8a90; }
+  #words::placeholder, #note::placeholder { color: #7d8a90; }
   .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--u) * 1.4); }
   .chips button { font-size: calc(var(--u) * 3.6); padding: calc(var(--u) * 1.8) 0; font-weight: 600; }
   .chips button.on { background: var(--accent); color: #032019; border-color: var(--accent); }
@@ -102,6 +103,7 @@
   </div>
   <div id="bars"><div class="msg"><div class="spin"></div>Loading today…</div></div>
   <button class="go hidden" id="bStack" style="margin-top:auto">☕ Morning stack</button>
+  <button class="hidden" id="bDiary">🌙 Diary note</button>
   <div class="row">
     <button class="go" id="bLog">Log meal</button>
     <button id="bOptions">Options</button>
@@ -122,6 +124,17 @@
 </section>
 
 <!-- WORKING -->
+<!-- DIARY: one free-form note for the night; Sally may ask about it in the morning brief -->
+<section class="screen" id="diary">
+  <div class="label" id="diaryLbl">Tonight's diary · anything on your mind</div>
+  <input id="note" type="text" maxlength="5000" placeholder="Pinch, then say it" autocomplete="off">
+  <div class="label" id="diaryHint">Nothing is required. Say as much or as little as you like.</div>
+  <div class="row2">
+    <button id="bDiaryBack">Back</button>
+    <button class="go" id="bDiarySave">Save note</button>
+  </div>
+</section>
+
 <section class="screen" id="work"><div class="msg"><div class="spin"></div><span id="workMsg">Working…</span></div></section>
 
 <!-- RESULT / OPTIONS / WEEK share one reading screen -->
@@ -210,6 +223,7 @@ function home() { const d = depth(); if (d > 0) history.go(-d); else { show('tod
 window.addEventListener('popstate', e => {
   const t = (e.state && e.state.screen) || 'today';
   if (t === 'log') show('log', 'words');
+  else if (t === 'diary') show('diary', 'note');
   else { show('today', 'bLog'); loadToday(); }
 });
 
@@ -229,7 +243,9 @@ async function loadToday() {
     const stack = stackOf(d);
     const g = d.plan && Number(d.plan.stack_protein_g) > 0 ? d.plan.stack_protein_g : 30;
     $('bStack').textContent = `☕ Morning stack · ${g} g`;
-    $('bStack').classList.toggle('hidden', !!stack);
+    const evening = isToday() && diaryTime();
+    $('bStack').classList.toggle('hidden', !!stack || evening);   // evenings: the diary takes the stack's place
+    renderDiaryBtn();
     const mealsLine = `<div class="meals">${n ? n + ' logged' + (isToday() ? ' today' : '') : 'Nothing logged yet' + (isToday() ? ' today' : '')}${stack ? ` · ☕ stack ✓${isToday() ? ' ' + esc(stack.time || '') : ''}` : ''}</div>`;
     if (!stack && isToday() && new Date().getHours() < 12 && screen === 'today' && !['bPrevDay', 'bNextDay'].includes(document.activeElement && document.activeElement.id)) $('bStack').focus();
     if (d.plan && vs.length) {
@@ -318,6 +334,52 @@ async function logMeal(text, mealName) {
     throw err;
   }
 }
+
+/* ================= DIARY: one free-form note a night (Muse Test Log > Daily Reflection) ================= */
+// The note belongs to tonight; after midnight (before 4 AM) it still counts as the night before.
+const nightDate = () => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return localDate(d); };
+const diaryTime = () => { const h = new Date().getHours(); return h >= 16 || h < 4; };
+const diaryDone = () => { try { return JSON.parse(localStorage.getItem('coach.diary')) === nightDate(); } catch (e) { return false; } };
+function renderDiaryBtn() {
+  const vis = isToday() && diaryTime();
+  $('bDiary').classList.toggle('hidden', !vis);
+  $('bDiary').textContent = diaryDone() ? '🌙 Diary ✓ · add another note' : '🌙 Diary note';
+  // late evening: put the ring on it, unless a note is already in or the person is moving around
+  if (vis && !diaryDone() && new Date().getHours() >= 20 && screen === 'today' && !['bPrevDay', 'bNextDay', 'bLog', 'bOptions', 'bWeek'].includes(document.activeElement && document.activeElement.id)) $('bDiary').focus();
+}
+function openDiary() {
+  $('note').value = '';
+  $('diaryHint').textContent = 'Nothing is required. Say as much or as little as you like.'; $('diaryHint').classList.remove('err');
+  go('diary', 'note');
+}
+async function saveDiary(text) {
+  go('work'); $('workMsg').textContent = 'Saving your note…';
+  try {
+    const d = await call('sh-diary', { note: text, date: nightDate() });
+    try { localStorage.setItem('coach.diary', JSON.stringify(d.date || nightDate())); } catch (e) {}
+    $('note').value = '';
+    readScreen('Saved · Diary', `<div class="desc">🌙 Note saved</div><p class="nums">${esc(text)}</p>`,
+      [['Add more', () => { $('note').value = ''; history.replaceState({ screen: 'diary', depth: depth() }, ''); show('diary', 'note'); }], ['Done', home, true]]);
+    renderDiaryBtn();
+    return d;
+  } catch (err) {
+    readScreen('Not saved', `<p class="err">${esc(err.message)}</p><p class="nums">Your words: ${esc(text)}</p>`,
+      [['Try again', () => { $('note').value = text; history.replaceState({ screen: 'diary', depth: depth() }, ''); show('diary', 'bDiarySave'); }], ['Done', home, true]]);
+    throw err;
+  }
+}
+$('bDiary').onclick = openDiary;
+$('bDiaryBack').onclick = () => history.back();
+$('note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bDiarySave').click(); } });
+$('note').addEventListener('change', () => { if ($('note').value.trim()) $('bDiarySave').focus(); });
+$('bDiarySave').onclick = () => {
+  const t = $('note').value.trim();
+  if (!t) {
+    $('diaryHint').textContent = 'Nothing to save yet. Pinch the box, say your note, then press Save note.';
+    $('diaryHint').classList.add('err'); $('note').focus(); return;
+  }
+  saveDiary(t);
+};
 
 /* ================= ACT: options (only when asked) ================= */
 function md(s) {   // tiny markdown: **bold**, - bullets, paragraphs
@@ -428,6 +490,12 @@ const TOOLS = [
     execute: async ({ question } = {}) => { try { return reply(await getOptions(question || '')); } catch (e) { return reply(e.message); } }
   },
   {
+    name: 'save_diary_note',
+    description: 'Save a free-form diary note for tonight in Stronger Humans, in the person\'s own words. Use when they say "diary", "note for my diary" or want to jot down how the day went.',
+    inputSchema: { type: 'object', properties: { note: { type: 'string', description: 'The note, in their words' } }, required: ['note'] },
+    execute: async ({ note }) => { try { const d = await saveDiary(String(note || '').trim()); return reply('Saved to your diary for ' + (d.date === localDate() ? 'tonight' : 'last night') + '.'); } catch (e) { return reply('Not saved: ' + e.message); } }
+  },
+  {
     name: 'show_week',
     description: 'Show the last 7 days against the person\'s plan in Stronger Humans.',
     inputSchema: { type: 'object', properties: {} },
@@ -445,6 +513,7 @@ $('bNextDay').onclick = () => { setDay(shiftDate(viewDate, 1)); if (isToday()) $
 
 /* ---------- start ---------- */
 renderDayBar();
+renderDiaryBtn();
 history.replaceState({ screen: 'today', depth: 0 }, '');
 show('today', 'bLog');
 loadToday();

@@ -169,6 +169,18 @@
     <div id="answer"></div>
   </div>
 
+  <!-- DIARY: one free-form note a night; Sally may ask a follow-up in the morning brief -->
+  <h2>🌙 Tonight's diary</h2>
+  <div class="card">
+    <div class="say">
+      <textarea class="field" id="diaryText" maxlength="5000" placeholder="Anything on your mind about today. Nothing required."></textarea>
+      <button class="mic" id="dMic" title="Speak your note" aria-label="Speak your note">🎤</button>
+    </div>
+    <div class="hint" id="dHint"></div>
+    <button class="wide" id="bDiary">Save note</button>
+    <div id="diaryStatus"></div>
+  </div>
+
   <div class="foot">Numbers are estimates from photos and descriptions, not measurements. Your plan is yours to set; for medical guidance ask your doctor or dietitian.</div>
 </main>
 
@@ -497,6 +509,34 @@ async function ask(question) {
 }
 $('bGap').onclick = () => ask('');
 $('bAsk').onclick = () => { const q = $('q').value.trim(); if (!q) { $('q').focus(); return; } ask(q); };
+
+/* ---------- diary: one free-form note a night -> Muse Test Log > Daily Reflection (date, note) ---------- */
+// The note belongs to tonight; after midnight (before 4 AM) it still counts as the night before.
+const nightDate = () => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return localDate(d); };
+$('bDiary').onclick = async () => {
+  if (needKey()) return;
+  const note = $('diaryText').value.trim();
+  if (!note) { $('diaryStatus').innerHTML = '<div class="status err">Say or type your note first.</div>'; $('diaryText').focus(); return; }
+  $('bDiary').disabled = true; $('diaryStatus').innerHTML = '<div class="status"><div class="spin"></div>Saving…</div>';
+  try {
+    const d = await post('sh-diary', { note, date: nightDate() });
+    $('diaryText').value = '';
+    $('diaryStatus').innerHTML = `<div class="status">✓ Saved for ${d.date === localDate() ? 'tonight' : 'last night'}.</div>`;
+  } catch (err) { $('diaryStatus').innerHTML = `<div class="status err">${esc(err.message)}</div>`; }
+  finally { $('bDiary').disabled = false; }
+};
+let dRec = null, dLive = false;
+if (!SR) { $('dMic').classList.add('hidden'); $('dHint').textContent = 'Tip: tap the microphone on your keyboard to speak your note.'; }
+$('dMic').onclick = () => {
+  if (dLive) { dRec.stop(); return; }
+  dRec = new SR(); dRec.lang = navigator.language || 'en-CA'; dRec.interimResults = true; dRec.continuous = true;
+  const before = $('diaryText').value.trim();
+  dRec.onstart = () => { dLive = true; $('dMic').classList.add('live'); $('dHint').textContent = 'Listening… tap 🎤 again when you are done.'; };
+  dRec.onresult = e => { $('diaryText').value = (before ? before + ' ' : '') + Array.from(e.results).map(r => r[0].transcript).join(' '); };
+  dRec.onerror = e => { $('dHint').textContent = e.error === 'not-allowed' ? 'Microphone is blocked for this page. You can type, or use the keyboard mic.' : 'Did not catch that. Try again or type it.'; };
+  dRec.onend = () => { dLive = false; $('dMic').classList.remove('live'); if ($('dHint').textContent.startsWith('Listening')) $('dHint').textContent = 'Check the text, then tap Save note.'; };
+  dRec.start();
+};
 
 $('bPrevDay').onclick = () => setDay(shiftDate(viewDate, -1));
 $('bNextDay').onclick = () => setDay(shiftDate(viewDate, 1));

@@ -133,6 +133,19 @@ const dayName = s => s === todayISO() ? 'Today' : s === shiftISO(todayISO(), -1)
    ===================================================================== */
 const plain = s => s.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1').trim();
 const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+// YouTube links inside the brief's text (e.g. "Tonight's meditation", the exercise pick):
+// [title](url) or a bare url. The link is taken out of the words and shown as a ▶ Watch button.
+const YT_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]*(?:youtube\.com|youtu\.be)[^)\s]*)\)|<?(https?:\/\/[^\s<>]*(?:youtube\.com|youtu\.be)[^\s<>]*)>?/i;
+function takeLink(s) {
+  const m = s.match(YT_RE);
+  if (!m) return { text: s, link: '', title: '' };
+  const link = (m[2] || m[3]).replace(/[)\].,;:!?'"”]+$/, '');
+  const label = m[1] && !/^(watch( it)?( here)?|link|here|video|youtube|play)$/i.test(m[1].trim()) ? m[1].trim() : '';
+  const q = s.match(/["“]([^"”]{3,140})["”]/);
+  let text = s.replace(m[0], label).replace(YT_RE, '').replace(/\(\s*\)/g, '');
+  for (let i = 0; i < 3; i++) text = text.replace(/[\s—–\-:|·(,]+$/, '').replace(/\b(?:watch(?: it)?(?: here)?|link|video|youtube|on youtube)\s*:?$/i, '');
+  return { text: text.trim(), link, title: label || (q ? q[1] : '') };
+}
 function parseBrief(md) {
   const out = { title: '', greeting: '', signoff: '', sections: [] };
   let sec = null;
@@ -150,16 +163,20 @@ function parseBrief(md) {
     }
     if (/run id/i.test(l)) continue;                                  // housekeeping line from the worker
     if (/^[-*•]\s+/.test(l)) {
-      const t = l.replace(/^[-*•]\s+/, '');
+      const v = takeLink(l.replace(/^[-*•]\s+/, ''));               // a YouTube link becomes a ▶ button, not text
+      const t = v.text;
       const m = t.match(/^\*\*(.+?)\*\*\s*(.*)$/);
       const item = m ? { kind: 'story', head: m[1].replace(/[.:]$/, ''), detail: m[2].replace(/^[—–\-:,.;]\s*/, '') }
                      : { kind: 'story', head: plain(t), detail: '' };
+      if (v.link) { item.link = v.link; item.vtitle = v.title || item.head; }
       if (sec) sec.items.push(item);
       continue;
     }
     if (!sec) { out.greeting += (out.greeting ? ' ' : '') + plain(l); continue; }
     if (/:$/.test(l) && l.length < 70) continue;                      // "Here's what's happening close to home:"
-    sec.items.push({ kind: 'para', text: l });
+    const v = takeLink(l);
+    if (!v.text && !v.link) continue;
+    sec.items.push(v.link ? { kind: 'para', text: v.text || 'Video', link: v.link, vtitle: v.title || sec.name } : { kind: 'para', text: l });
   }
   // Sign-off: the brief's very last paragraph, when it is a goodbye line.
   const last = out.sections[out.sections.length - 1];
@@ -176,7 +193,7 @@ function parseBrief(md) {
       run = [];
     };
     for (const it of s.items) {
-      if (it.kind === 'story' && (it.head + ' ' + it.detail).length <= 60) run.push(it);
+      if (it.kind === 'story' && !it.link && (it.head + ' ' + it.detail).length <= 60) run.push(it);
       else { flush(); merged.push(it); }
     }
     flush();
@@ -391,6 +408,10 @@ function renderCard() {
       if (canDone) $('bDone').onclick = () => markMusicDone(it);
     }
     else body.innerHTML = `<div class="head">${esc(it.head)}</div>${it.detail ? `<div class="detail">${inline(it.detail)}</div>` : ''}`;
+    if ((it.kind === 'para' || it.kind === 'story') && it.link) {   // a video named in the brief text (meditation, exercise…)
+      react.innerHTML = `<button class="watch" id="bWatch">▶ ${/meditation/i.test(c.sec.name) ? 'Play meditation' : 'Watch in Tube'}</button>`; react.hidden = false;
+      $('bWatch').onclick = () => openVideo({ link: it.link, title: it.vtitle || it.head || c.sec.name });
+    }
     const nxt = deck[at + 1];
     $('bNext').textContent = nxt && !nxt.end && nxt.si !== c.si ? `${nxt.sec.name} ▶` : 'Next ▶';
   }
@@ -485,6 +506,9 @@ function useBrief(d) {
   brief.parsed = parseBrief(brief.full_text || brief.news_summary || '');
   addPicks(brief.parsed, brief.picks);
   addMusic(brief.parsed, brief.music);
+  // Bedtime last: "Tonight's meditation" goes after Evening Music.
+  const med = brief.parsed.sections.filter(s => /meditation/i.test(s.name));
+  if (med.length) brief.parsed.sections = brief.parsed.sections.filter(s => !med.includes(s)).concat(med);
   buildDeck();
   renderHome();
 }
