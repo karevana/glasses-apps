@@ -363,6 +363,7 @@ async function saveDiary(text) {
 }
 $('bDiaryBack').onclick = () => history.back();
 $('note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bDiarySave').click(); } });
+$('note').addEventListener('input', () => { if ($('diaryHint').classList.contains('err')) { $('diaryHint').textContent = 'Nothing is required. Say as much or as little as you like.'; $('diaryHint').classList.remove('err'); } });
 $('note').addEventListener('change', () => { if ($('note').value.trim()) $('bDiarySave').focus(); });   // dictation done -> ring on Save
 $('bDiarySave').onclick = () => {
   const b = $('bDiarySave');
@@ -449,7 +450,7 @@ function openAt(i) {
   if (!document.getElementById('card').classList.contains('active')) history.pushState({ screen: 'card' }, '');
   at = Math.max(0, Math.min(deck.length - 1, i));
   renderCard();
-  show('card', $('bWatch') ? 'bWatch' : 'bNext');   // video and music cards: Enter plays
+  show('card', $('bWatch') ? 'bWatch' : $('bDiaryEnd') ? 'bDiaryEnd' : 'bNext');   // video and music cards: Enter plays; evening end card: the diary
 }
 
 /* ---------- one card ---------- */
