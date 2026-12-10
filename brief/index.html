@@ -87,6 +87,21 @@
   .saved .sub { color: var(--dim); font-size: calc(var(--u) * 4); margin-top: calc(var(--u) * 1.5); }
   .saved.err .tick { color: var(--down); }
   #bRead.on { background: #2b2108; border-color: var(--accent); color: var(--accent); }
+
+  /* ---------- diary note (evenings) ---------- */
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: calc(var(--u) * 1.8); }
+  .row3 button { font-size: calc(var(--u) * 4); padding: calc(var(--u) * 2.2) calc(var(--u) * 1); }
+  button.moon { background: #0d1530; border-color: #8fa8ff; }
+  .dlabel { color: var(--dim); font-size: calc(var(--u) * 4); line-height: 1.35; }
+  .dlabel.err { color: var(--down); }
+  .dtitle { color: #8fa8ff; font-size: calc(var(--u) * 4.2); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  #note { width: 100%; font: inherit; color: inherit; background: #0d0d0d; border: calc(var(--u) * .5) solid #444; border-radius: calc(var(--u) * 2.5);
+    padding: calc(var(--u) * 3); font-size: calc(var(--u) * 5); }
+  #note::placeholder { color: #7d8a90; }
+  #note:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 calc(var(--u) * .6) var(--focus); }
+  #diary .row2 { margin-top: auto; }
+  .dsaid { color: var(--text); font-size: calc(var(--u) * 4.4); line-height: 1.35; max-height: calc(var(--u) * 40); overflow: hidden; }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
@@ -107,11 +122,28 @@
   </div>
 </section>
 
+<!-- DIARY: one free-form note a night, spoken into the box (pinch, then talk). Saved to Muse Test Log > Daily Reflection;
+     Sally may ask about it in the next morning's "Diary follow-up". Part of the Morning Brief, not Stronger Humans. -->
+<section class="screen" id="diary">
+  <div class="dtitle">🌙 Tonight's diary</div>
+  <div id="diaryForm" style="display:contents">
+    <div class="dlabel">Anything on your mind about today.</div>
+    <input id="note" type="text" maxlength="5000" placeholder="Pinch, then say it" autocomplete="off">
+    <div class="dlabel" id="diaryHint">Nothing is required. Say as much or as little as you like.</div>
+  </div>
+  <div id="diaryOut" class="hidden" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*2.5)"></div>
+  <div class="row2">
+    <button id="bDiaryBack">Back</button>
+    <button class="go" id="bDiarySave">Save note</button>
+  </div>
+</section>
+
 <script>
 const API = 'https://n8n.rainandwind.ca/webhook/glasses-brief';
 const FEEDBACK_API = 'https://n8n.rainandwind.ca/webhook/glasses-brief-feedback';
 const TUBE = '../tube/';
 const MUSIC_API = 'https://n8n.rainandwind.ca/webhook/glasses-music-done';
+const DIARY_API = 'https://n8n.rainandwind.ca/webhook/glasses-brief-diary';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -291,6 +323,59 @@ async function markMusicDone(it) {
   return ok;
 }
 
+/* ---------- Diary: one free-form note a night -> Muse Test Log > Daily Reflection (date, note) ---------- */
+// Shown 4 PM – 4 AM. After midnight (before 4 AM) the note still counts as the night before.
+const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const nightDate = () => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return isoOf(d); };
+const diaryTime = () => { const h = new Date().getHours(); return h >= 16 || h < 4; };
+const diaryDone = () => store.get('brief.diary', '') === nightDate();
+function diaryForm(show) { $('diaryForm').classList.toggle('hidden', !show); $('diaryOut').classList.toggle('hidden', show); $('bDiarySave').classList.toggle('hidden', !show); }
+function openDiary() {
+  stopReading();
+  $('note').value = '';
+  $('diaryHint').textContent = 'Nothing is required. Say as much or as little as you like.'; $('diaryHint').classList.remove('err');
+  diaryForm(true); $('bDiaryBack').textContent = 'Back';
+  history.pushState({ screen: 'diary' }, '');
+  show('diary', 'note');
+}
+async function saveDiary(text) {
+  let ok = false, msg = '', d = {};
+  diaryForm(false);
+  $('diaryOut').innerHTML = `<div class="saved"><div class="spin"></div><div class="sub">Saving your note…</div></div>`;
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 15000);
+    const res = await fetch(DIARY_API, { method: 'POST', signal: ctrl.signal, body: new URLSearchParams({ k: KEY(), note: text, date: nightDate() }) });
+    clearTimeout(t);
+    d = await res.json().catch(() => ({ ok: false, error: `The server answered ${res.status}.` })); ok = !!d.ok; msg = d.error || '';
+  } catch (e) { msg = e.name === 'AbortError' ? 'That took too long.' : 'No connection.'; }
+  if (ok) {
+    store.set('brief.diary', d.date || nightDate());
+    $('diaryOut').innerHTML = `<div class="saved"><div class="tick">✓</div><div class="what">Note saved</div><div class="sub">for ${(d.date || nightDate()) === todayISO() ? 'tonight' : 'last night'}</div></div><div class="dsaid">${esc(text)}</div>`;
+    $('bDiaryBack').textContent = 'Done';
+    $('bDiarySave').textContent = 'Add more'; $('bDiarySave').classList.remove('hidden'); $('bDiarySave').dataset.more = '1';
+    setTimeout(() => $('bDiaryBack').focus(), 0);
+  } else {
+    $('diaryOut').innerHTML = `<div class="saved err"><div class="tick">!</div><div class="what">Not saved</div><div class="sub">${esc(msg || 'Try again.')}</div></div><div class="dsaid">Your words: ${esc(text)}</div>`;
+    $('bDiarySave').textContent = 'Try again'; $('bDiarySave').classList.remove('hidden'); $('bDiarySave').dataset.retry = text;
+    setTimeout(() => $('bDiarySave').focus(), 0);
+  }
+  return { ok, msg, date: d.date || nightDate() };
+}
+$('bDiaryBack').onclick = () => history.back();
+$('note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bDiarySave').click(); } });
+$('note').addEventListener('change', () => { if ($('note').value.trim()) $('bDiarySave').focus(); });   // dictation done -> ring on Save
+$('bDiarySave').onclick = () => {
+  const b = $('bDiarySave');
+  if (b.dataset.more) { delete b.dataset.more; b.textContent = 'Save note'; $('note').value = ''; $('bDiaryBack').textContent = 'Back'; diaryForm(true); $('note').focus(); return; }
+  if (b.dataset.retry != null) { const t = b.dataset.retry; delete b.dataset.retry; b.textContent = 'Save note'; saveDiary(t); return; }
+  const t = $('note').value.trim();
+  if (!t) {
+    $('diaryHint').textContent = 'Nothing to save yet. Pinch the box, say your note, then press Save note.';
+    $('diaryHint').classList.add('err'); $('note').focus(); return;
+  }
+  saveDiary(t);
+};
+
 /* ---------- build the deck ---------- */
 let brief = null, deck = [], at = 0;
 function buildDeck() {
@@ -316,7 +401,11 @@ function show(id, focusId) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   if (focusId) setTimeout(() => { const el = $(focusId); el && el.focus(); }, 0);
 }
-window.addEventListener('popstate', () => { stopReading(); renderHome(); show('home', 'bStart'); });
+window.addEventListener('popstate', e => {
+  stopReading();
+  if (e.state && e.state.screen === 'card' && brief) { renderCard(); show('card', 'bNext'); return; }   // Back from the diary to the last card
+  renderHome(); show('home', 'bStart');
+});
 
 function reload() { delete briefCache[viewDate || 'latest']; $('home').innerHTML = `<div class="msg"><div class="spin"></div>Getting today's brief…</div>`; load(); }
 function renderHome() {
@@ -339,14 +428,16 @@ function renderHome() {
     ${brief.offline ? `<div class="stale">Couldn't reach the brief (${esc(brief.why || 'no connection')}). Showing the saved copy.</div>` : stale ? `<div class="stale">Today's brief isn't in yet. This is the latest one.</div>`
       : viewDate && brief.date !== todayISO() ? `<div class="past-note">${esc(dayName(brief.date))}'s brief · ▶ to go forward</div>` : ''}
     <div class="hello">${esc(p.greeting).slice(0, 160)}</div>
-    <div class="row2">
+    <div class="${diaryTime() ? 'row3' : 'row2'}">
       <button class="go" id="bStart">Start ▶</button>
-      <button id="bListen">🔊 Read to me</button>
+      <button id="bListen">🔊 ${diaryTime() ? 'Read' : 'Read to me'}</button>
+      ${diaryTime() ? `<button class="moon" id="bDiaryHome">🌙 ${diaryDone() ? 'Diary ✓' : 'Diary'}</button>` : ''}
     </div>
     ${stale || brief.offline ? `<button id="bRefresh">↻ Refresh</button>` : ''}
     ${p.sections[0] && p.sections[0].items.find(i => i.kind === 'story') ? `<div class="top"><small>Top story</small><div>${esc(p.sections[0].items.find(i => i.kind === 'story').head)}</div></div>` : ''}
     <div class="sections">${p.sections.map((s, i) => `<button data-s="${i}">${esc(s.name)}<span>${s.items.length}</span></button>`).join('')}</div>`;
   $('bStart').onclick = () => openAt(0);
+  if ($('bDiaryHome')) $('bDiaryHome').onclick = openDiary;
   // ▶ onto the newest day goes back to the normal (newest) view, so today's live watch numbers and picks show.
   if (prevDay) $('bPrevBrief').onclick = () => openDay(prevDay, 'bPrevBrief');
   if (nextDay) $('bNextBrief').onclick = () => openDay(nextDay === ds[ds.length - 1] ? '' : nextDay, 'bNextBrief');
@@ -373,6 +464,10 @@ function renderCard() {
     $('dots').innerHTML = '';
     body.innerHTML = `<div class="para" style="text-align:center">${esc(brief.parsed.signoff || "That's the brief.")}</div>`;
     $('bNext').textContent = 'Finish';
+    if (diaryTime()) {
+      react.innerHTML = `<button class="watch moon" id="bDiaryEnd">🌙 ${diaryDone() ? 'Add to tonight\'s diary' : 'Diary note for tonight'}</button>`; react.hidden = false;
+      $('bDiaryEnd').onclick = openDiary;
+    }
   } else {
     $('secName').innerHTML = esc(c.sec.name) + (c.sec.sub ? `<small>${esc(c.sec.sub)}</small>` : '');
     $('count').textContent = `${c.ii + 1} / ${c.n}`;
@@ -421,6 +516,7 @@ function renderCard() {
   setTimeout(() => {
     if (!$('card').classList.contains('active')) return;
     if ($('bWatch') && !reading) { $('bWatch').focus(); return; }
+    if ($('bDiaryEnd') && !reading && deck[at].end) { $('bDiaryEnd').focus(); return; }
     const a = document.activeElement;
     if (!a || a === document.body || !a.isConnected || a.offsetParent === null || a.disabled) $('bNext').focus();
   }, 0);
@@ -442,7 +538,7 @@ document.addEventListener('keydown', e => {
   const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (!dir) return;
   const scr = document.querySelector('.screen.active');
-  const btns = scr ? [...scr.querySelectorAll('button')].filter(b => !b.disabled && b.offsetParent !== null) : [];
+  const btns = scr ? [...scr.querySelectorAll('button, input')].filter(b => !b.disabled && b.offsetParent !== null) : [];
   if (!btns.length) return;
   e.preventDefault();
   const cur = btns.includes(document.activeElement) ? document.activeElement : null;
@@ -583,6 +679,13 @@ const TOOLS = [
       if (i < 0) return reply("Today's picks are not ready yet.");
       openAt(i); const ok = await ratePick(deck[i].it, reaction);
       return reply(ok ? `Saved: ${deck[i].it.label} ${reaction}.` : 'That did not save. Try again.'); } },
+  { name: 'save_diary_note', description: 'Save a free-form diary note for tonight from the Morning Brief, in the person\'s own words. Use when they say "diary", "note for my diary" or want to jot down how the day went.',
+    inputSchema: { type: 'object', properties: { note: { type: 'string', description: 'The note, in their words' } }, required: ['note'] },
+    execute: async ({ note }) => {
+      const t = String(note || '').trim(); if (!t) return reply('Nothing to save. Say the note.');
+      if (!$('diary').classList.contains('active')) { history.pushState({ screen: 'diary' }, ''); show('diary'); }
+      const r = await saveDiary(t);
+      return reply(r.ok ? 'Saved to your diary for ' + (r.date === todayISO() ? 'tonight' : 'last night') + '.' : 'Not saved: ' + r.msg); } },
   { name: 'stop_reading', description: 'Stop reading the brief aloud.', inputSchema: { type: 'object', properties: {} },
     execute: async () => { stopReading(); return reply('Stopped.'); } },
   { name: 'get_brief_summary', description: 'Get the short spoken summary of today\'s morning brief (news and stocks) to answer questions about it.', inputSchema: { type: 'object', properties: {} },
