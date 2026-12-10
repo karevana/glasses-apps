@@ -73,6 +73,30 @@
   .rec li { margin-bottom: 4px; }
   .timer { color: var(--warm); font-size: 13px; }
   .shop li { margin-bottom: 4px; }
+  /* shopping list (Shopping List tab, written by the morning brief) */
+  .sl { display:flex; align-items:center; justify-content:space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .sl:first-of-type { border-top: 0; }
+  .sl .n { font-weight: 600; }
+  .sl .a { color: var(--dim); font-size: 14px; }
+  .sl .f { color: var(--dim); font-size: 13px; }
+  .sl.done .n { color: var(--dim); text-decoration: line-through; }
+  .got { border: 1px solid var(--accent); background: #0f3d34; border-radius: 10px; padding: 8px 12px; font-weight: 700; flex: none; }
+  .got:disabled { opacity: .5; }
+  details.more summary { color: var(--accent); cursor: pointer; font-size: 14px; margin-top: 12px; }
+  /* receipt confirm */
+  .rl { border-top: 1px solid var(--line); padding: 10px 0; }
+  .rl:first-child { border-top: 0; }
+  .rl .top { display:flex; align-items:center; gap: 10px; }
+  .rl .top input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+  .rl .top .field { flex: 1; font-weight: 600; }
+  .rl .row { display:grid; grid-template-columns: 70px 70px 1fr 90px; gap: 6px; margin-top: 6px; }
+  .rl .row .field { padding: 7px 8px; font-size: 14px; }
+  .rl .pr { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .rl.off .top .field { color: var(--dim); }
+  .warn { background: #3a2a10; border: 1px solid var(--warm); color: #ffd9a8; border-radius: 10px; padding: 10px 12px; margin-top: 12px; font-size: 14px; }
+  .ok { background: #0f3d34; border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-top: 12px; font-size: 14px; }
+  .recent { display:flex; align-items:center; justify-content:space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .recent:first-child { border-top: 0; }
 </style>
 </head>
 <body>
@@ -126,6 +150,46 @@
     <button class="wide" id="bSaveScan">Save this week's list</button>
     <button class="wide plain" id="bBackScan">‹ Back to photos</button>
     <div id="rvStatus"></div>
+  </div>
+
+  <!-- SHOPPING LIST: the Shopping List tab (the morning brief adds buy-something picks). Bought -> pantry. -->
+  <h2>🛒 Shopping list <small id="slUpdated"></small></h2>
+  <div class="card">
+    <div id="shopList"><div class="status"><div class="spin"></div>Loading…</div></div>
+    <div id="slStatus"></div>
+    <button class="wide plain" id="bSlRefresh">↻ Refresh list</button>
+    <div class="hint">✓ Bought adds the item to your pantry (or tops it up) and marks it bought on the list. Changed your mind? Tap ↩ Undo.</div>
+  </div>
+
+  <!-- RECEIPTS: photo -> read -> confirm -> pantry + Receipts tab. The photo is never kept. -->
+  <h2>🧾 Receipts</h2>
+  <div class="card" id="receiptCard">
+    <div class="two">
+      <button class="wide" id="bRcShoot" style="margin:0">📷 Photo a receipt</button>
+      <button class="wide plain" id="bRcPick" style="margin:0">🖼 Choose photo</button>
+    </div>
+    <input type="file" id="fRcCam" accept="image/*" capture="environment">
+    <input type="file" id="fRcPick" accept="image/*">
+    <div class="hint">The photo is only used to read the items, then thrown away. It is not saved anywhere (receipts can show card and loyalty numbers).</div>
+    <div id="rcStatus"></div>
+    <div id="recentReceipts"></div>
+  </div>
+
+  <!-- RECEIPT CONFIRM -->
+  <div class="card hidden" id="rcConfirm" style="margin-top:14px">
+    <b id="rcTitle">Check the receipt</b>
+    <div class="hint">Ticked lines go into your pantry (or top up what's there). Every line is saved to the Receipts tab. Fix any name, amount or price, or ✕ a line the camera got wrong.</div>
+    <div class="two" style="margin-top:10px">
+      <input class="field" id="rcStore" placeholder="Store">
+      <input class="field" id="rcDate" type="date">
+    </div>
+    <div id="rcDup"></div>
+    <div id="rcLines" style="margin-top:10px"></div>
+    <button class="wide plain" id="bRcAddLine">＋ Add a line</button>
+    <div class="hint" id="rcSum"></div>
+    <button class="wide" id="bRcSave">Save receipt</button>
+    <button class="wide plain" id="bRcCancel">Cancel</button>
+    <div id="rcSaveStatus"></div>
   </div>
 
   <!-- RECIPES -->
@@ -341,7 +405,178 @@ $('bGen').onclick = async () => {
   await load();
 };
 
+/* ================= SHOPPING LIST (Shopping List tab) ================= */
+// Marks go one at a time; if Google says "too many requests", wait and try again.
+let shopItems = [];
+const boughtLog = () => store.get('kitchen.bought') || {};          // row|item -> { changes, prev_status } for ↩ Undo on this device
+const blKey = it => it.row + '|' + it.item.toLowerCase();
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function loadShopping() {
+  if (!KEY()) return;
+  try {
+    const r = await fetch(`${API}sh-shopping?k=${encodeURIComponent(KEY())}&t=${Date.now()}`, { cache: 'no-store' });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Could not load the list.');
+    shopItems = d.items; renderShopping();
+  } catch (e) { $('shopList').innerHTML = `<div class="status err">${esc(e.message)}</div>`; }
+}
+function renderShopping() {
+  const open = shopItems.filter(i => !i.bought);
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const done = shopItems.filter(i => i.bought && (!i.bought_date || i.bought_date >= weekAgo)).reverse();
+  const line = (i, isDone) => {
+    const q = [i.quantity, i.unit].filter(Boolean).join(' ');
+    const canUndo = isDone && boughtLog()[blKey(i)];
+    return `<div class="sl ${isDone ? 'done' : ''}"><div><span class="n">${esc(i.item)}</span> <span class="a">${esc(q)}</span>
+      ${i.needed_for ? `<div class="f">for ${esc(i.needed_for)}</div>` : ''}${isDone ? `<div class="f">bought ${esc(i.bought_date || '')}</div>` : ''}</div>
+      ${isDone ? (canUndo ? `<button class="ghost" data-undo="${i.row}" data-item="${esc(i.item)}">↩ Undo</button>` : '') : `<button class="got" data-row="${i.row}" data-item="${esc(i.item)}">✓ Bought</button>`}</div>`;
+  };
+  const by = {};
+  open.forEach(i => { const d = i.department || 'Other'; (by[d] = by[d] || []).push(i); });
+  $('shopList').innerHTML = (open.length ? Object.keys(by).sort().map(d => `<div class="loc"><h3>${esc(d)} · ${by[d].length}</h3>${by[d].map(i => line(i, false)).join('')}</div>`).join('')
+      : '<div class="muted">Nothing to buy right now. Picks that need shopping show up here from the morning brief.</div>')
+    + (done.length ? `<details class="more"><summary>Bought this week · ${done.length}</summary>${done.map(i => line(i, true)).join('')}</details>` : '');
+  $('shopList').querySelectorAll('[data-row]').forEach(b => b.onclick = () => markBought(+b.dataset.row, b.dataset.item, true, b));
+  $('shopList').querySelectorAll('[data-undo]').forEach(b => b.onclick = () => markBought(+b.dataset.undo, b.dataset.item, false, b));
+}
+let markQueue = Promise.resolve();
+function markBought(row, item, bought, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = bought ? 'Saving…' : 'Undoing…'; }
+  markQueue = markQueue.then(async () => {
+    const it = shopItems.find(i => i.row === row && i.item === item) || { row, item, status: '' };
+    const log = boughtLog(), entry = log[blKey(it)];
+    const data = { row: String(row), item, bought: bought ? '1' : '0' };
+    if (!bought) { data.prev_status = (entry && entry.prev_status) || ''; data.changes = JSON.stringify((entry && entry.changes) || []); }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const d = await post('sh-shopping-mark', data, 90000);
+        const l = boughtLog();
+        if (bought) l[blKey(it)] = { changes: d.changes, prev_status: it.status || '' }; else delete l[blKey(it)];
+        store.set('kitchen.bought', l);
+        Object.assign(it, { bought, status: d.status_now, bought_date: d.bought_date });
+        const ch = d.changes && d.changes[0];
+        status('slStatus', bought ? `✓ ${esc(item)} bought · pantry: ${ch ? (ch.before === null ? 'added ' : 'now ') + esc(ch.after) : 'updated'}` : `↩ ${esc(item)} is back on the list; pantry put back.`);
+        break;
+      } catch (e) {
+        if (/too many requests|rate/i.test(e.message) && attempt < 3) { status('slStatus', busy(`Google is busy — trying ${esc(item)} again in 20 seconds…`)); await new Promise(r => setTimeout(r, 20000)); continue; }
+        status('slStatus', esc(item) + ': ' + esc(e.message), 'err'); break;
+      }
+    }
+    renderShopping(); load();
+  });
+}
+$('bSlRefresh').onclick = () => { $('shopList').innerHTML = '<div class="status"><div class="spin"></div>Loading…</div>'; loadShopping(); };
+
+/* ================= RECEIPTS: photo -> read -> confirm -> save (pantry + Receipts tab) ================= */
+// Privacy: the photo lives only in memory while it is read, then it is dropped. Only item lines are saved.
+let rc = null;                     // receipt being checked: { store, date, total, lines[], duplicate, fixing? }
+const recentRc = () => store.get('kitchen.receipts') || [];   // last 5 saved receipts (lines + pantry changes, no photo) for Undo / Fix
+$('bRcShoot').onclick = () => $('fRcCam').click();
+$('bRcPick').onclick = () => $('fRcPick').click();
+async function readReceipt(file, input) {
+  status('rcStatus', busy('Reading the receipt… about 10 seconds'));
+  let img = null;
+  try {
+    img = await resize(file, 2200);
+    const d = await post('sh-receipt-scan', { image: img }, 120000);
+    img = null;
+    if (!d.lines.length) throw new Error('No products found on that photo. Try again, flat and in good light.');
+    rc = { store: d.store, date: d.date || todayStr(), total: d.total, duplicate: d.duplicate,
+      lines: d.lines.map(l => ({ item: l.item, printed: l.printed, quantity: l.quantity, unit: l.unit, price: l.price, to_pantry: l.food, location: l.location, category: l.category, food: l.food })) };
+    status('rcStatus', '');
+    openConfirm();
+  } catch (e) { status('rcStatus', esc(e.message), 'err'); }
+  finally { img = null; input.value = ''; }
+}
+$('fRcCam').onchange = e => e.target.files.length && readReceipt(e.target.files[0], e.target);
+$('fRcPick').onchange = e => e.target.files.length && readReceipt(e.target.files[0], e.target);
+function openConfirm() {
+  $('rcTitle').textContent = rc.fixing ? 'Fix the receipt' : 'Check the receipt';
+  $('rcStore').value = rc.store || ''; $('rcDate').value = rc.date || '';
+  $('rcDup').innerHTML = rc.duplicate ? `<div class="warn">⚠ This looks already saved: ${esc(rc.duplicate.store)}, ${esc(rc.duplicate.date)} (${rc.duplicate.matched} of ${rc.duplicate.of} prices match). Saving again would double-count it in your pantry.</div>` : '';
+  $('bRcSave').textContent = rc.duplicate ? 'It\'s a different receipt — save anyway' : rc.fixing ? 'Save the fixed receipt' : 'Save receipt';
+  renderLines();
+  status('rcSaveStatus', '');
+  $('rcConfirm').classList.remove('hidden'); $('rcConfirm').scrollIntoView({ behavior: 'smooth' });
+}
+function renderLines() {
+  $('rcLines').innerHTML = rc.lines.map((l, i) => `<div class="rl ${l.to_pantry ? '' : 'off'}" data-i="${i}">
+    <div class="top"><input type="checkbox" data-f="to_pantry" ${l.to_pantry ? 'checked' : ''} title="Add to pantry"><input class="field" data-f="item" value="${esc(l.item)}"><button class="x" data-del="${i}" aria-label="Remove line">✕</button></div>
+    <div class="row"><input class="field" data-f="quantity" inputmode="decimal" value="${esc(l.quantity)}" placeholder="Qty"><input class="field" data-f="unit" value="${esc(l.unit)}" placeholder="unit">
+      <select class="field" data-f="location">${LOCS.map(x => `<option ${x === l.location ? 'selected' : ''}>${x}</option>`).join('')}</select><input class="field" data-f="price" inputmode="decimal" value="${esc(l.price)}" placeholder="$"></div>
+    <div class="pr">${l.printed ? 'Receipt: ' + esc(l.printed) + ' · ' : ''}${l.to_pantry ? 'goes into the pantry' : l.food === false ? 'not food · receipt only' : 'receipt only'}</div></div>`).join('') || '<div class="muted">No lines.</div>';
+  $('rcLines').querySelectorAll('.rl').forEach(div => {
+    const l = rc.lines[+div.dataset.i];
+    div.querySelectorAll('[data-f]').forEach(inp => inp.oninput = inp.onchange = () => {
+      const f = inp.dataset.f; l[f] = f === 'to_pantry' ? inp.checked : inp.value;
+      if (f === 'to_pantry') renderLines(); else paintSum();
+    });
+  });
+  $('rcLines').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { rc.lines.splice(+b.dataset.del, 1); renderLines(); });
+  paintSum();
+}
+function paintSum() {
+  const sum = rc.lines.reduce((a, l) => a + (Number(l.price) || 0), 0);
+  const n = rc.lines.filter(l => l.to_pantry).length;
+  $('rcSum').textContent = `${rc.lines.length} lines · ${n} into the pantry · lines add up to $${sum.toFixed(2)}${rc.total ? ` · receipt total $${Number(rc.total).toFixed(2)} (incl. tax)` : ''}`;
+}
+$('bRcAddLine').onclick = () => { rc.lines.push({ item: '', quantity: 1, unit: '', price: '', to_pantry: true, location: 'Pantry', category: 'other', food: true }); renderLines(); };
+$('bRcCancel').onclick = () => { rc = null; $('rcConfirm').classList.add('hidden'); };
+$('bRcSave').onclick = async () => {
+  const date = $('rcDate').value, storeName = $('rcStore').value.trim();
+  const lines = rc.lines.filter(l => String(l.item).trim()).map(l => ({ item: String(l.item).trim().toLowerCase(), quantity: Number(l.quantity) || 1, unit: String(l.unit || '').trim(),
+    price: String(l.price).trim() === '' ? '' : Number(String(l.price).replace(/[^0-9.\-]/g, '')), to_pantry: !!l.to_pantry, location: l.location || 'Pantry', category: l.category || 'other' }));
+  if (!date) { status('rcSaveStatus', 'Add the receipt date.', 'err'); $('rcDate').focus(); return; }
+  if (!lines.length) { status('rcSaveStatus', 'There are no lines to save.', 'err'); return; }
+  $('bRcSave').disabled = true;
+  try {
+    if (rc.fixing) {           // Fix = take the old version out (pantry put back, rows removed), then save this one
+      status('rcSaveStatus', busy('Taking out the old version…'));
+      await post('sh-receipt-undo', { date: rc.fixing.date, store: rc.fixing.store, lines: JSON.stringify(rc.fixing.lines), changes: JSON.stringify(rc.fixing.changes) }, 90000);
+      store.set('kitchen.receipts', recentRc().filter(r => r.saved_at !== rc.fixing.saved_at));
+      rc.fixing = null;
+    }
+    status('rcSaveStatus', busy('Saving…'));
+    let d;
+    try { d = await post('sh-receipt-save', { date, store: storeName, lines: JSON.stringify(lines), force: rc.duplicate ? '1' : '0' }, 90000); }
+    catch (e) {
+      if (/already saved/i.test(e.message)) { rc.duplicate = { store: storeName, date, matched: '', of: '' }; $('rcDup').innerHTML = `<div class="warn">⚠ ${esc(e.message)}</div>`; $('bRcSave').textContent = 'It\'s a different receipt — save anyway'; status('rcSaveStatus', ''); return; }
+      throw e;
+    }
+    store.set('kitchen.receipts', [{ date: d.date, store: d.store, lines: d.lines, changes: d.changes, saved_at: Date.now() }].concat(recentRc()).slice(0, 5));
+    const added = d.changes.filter(c => c.before === null).length, topped = d.changes.length - added;
+    status('rcStatus', `<div class="ok">✓ Saved ${esc(d.store)} · ${esc(d.date)}: ${d.lines.length} lines. Pantry: ${added} new, ${topped} topped up.</div>`);
+    rc = null; $('rcConfirm').classList.add('hidden');
+    renderRecent(); load();
+    $('receiptCard').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { status('rcSaveStatus', esc(e.message), 'err'); }
+  finally { $('bRcSave').disabled = false; }
+};
+function renderRecent() {
+  const list = recentRc();
+  $('recentReceipts').innerHTML = list.length ? `<details class="more"><summary>Recent receipts · ${list.length}</summary>` + list.map((r, i) =>
+    `<div class="recent"><div><b>${esc(r.store)}</b> · ${esc(r.date)} · ${r.lines.length} lines</div><div><button class="ghost" data-fix="${i}">Fix</button> <button class="ghost" data-undo-rc="${i}">↩ Undo</button></div></div>`).join('') + '</details>' : '';
+  $('recentReceipts').querySelectorAll('[data-fix]').forEach(b => b.onclick = () => {
+    const r = recentRc()[+b.dataset.fix];
+    rc = { store: r.store, date: r.date, total: null, duplicate: null, fixing: r, lines: r.lines.map(l => Object.assign({ food: true }, l)) };
+    openConfirm();
+  });
+  $('recentReceipts').querySelectorAll('[data-undo-rc]').forEach(b => b.onclick = async () => {
+    const r = recentRc()[+b.dataset.undoRc];
+    if (!confirm(`Undo ${r.store} (${r.date})? Its ${r.lines.length} lines come out of the Receipts tab and your pantry goes back to how it was.`)) return;
+    b.disabled = true; status('rcStatus', busy('Undoing…'));
+    try {
+      const d = await post('sh-receipt-undo', { date: r.date, store: r.store, lines: JSON.stringify(r.lines), changes: JSON.stringify(r.changes) }, 90000);
+      store.set('kitchen.receipts', recentRc().filter(x => x.saved_at !== r.saved_at));
+      status('rcStatus', `↩ Undone: ${d.removed_lines} lines removed, ${d.restored_items} pantry items put back.`);
+      renderRecent(); load();
+    } catch (e) { status('rcStatus', esc(e.message), 'err'); b.disabled = false; }
+  });
+}
+
 load();
+loadShopping();
+renderRecent();
 </script>
 </body>
 </html>
