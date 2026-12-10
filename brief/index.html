@@ -253,9 +253,9 @@ function openVideo(it) {
   else if (/^https?:\/\//.test(it.link)) location.href = it.link;
 }
 
-/* ---------- Evening Music: newest Muse Test Log > Music Picks row (Sally adds one ~6 PM), shown after all other sections ---------- */
+/* ---------- Evening Music: newest Muse Test Log > Music Picks row (Sally adds one each morning since Dec 2026), shown after all other sections ---------- */
 // Flexible nights, no streaks: each habit is an option, Done just logs it to Music Log.
-const MUSIC_NOT_READY = "Tonight's music picks aren't ready yet — they arrive around 6 PM.";
+const MUSIC_NOT_READY = "Today's music picks aren't in yet — they usually arrive with the morning brief. Try ↻ Refresh a little later.";
 function addMusic(p, m) {
   const items = [];
   if (m && m.week_of === (viewDate || todayISO()) && (m.is_today || isPast())) {
