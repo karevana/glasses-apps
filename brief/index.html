@@ -107,6 +107,11 @@
   .xbtn { padding: calc(var(--u) * 1.2) calc(var(--u) * 2.4); font-size: calc(var(--u) * 3.6); }
   .bar .right { display: flex; align-items: center; gap: calc(var(--u) * 2); }
   .sections button.close { color: var(--dim); justify-content: center; }
+  /* Home fits itself on the 600x600 display: 3 columns when crowded, then drop the greeting / top story */
+  #home.compact .sections { grid-template-columns: 1fr 1fr 1fr; gap: calc(var(--u) * 1.3); }
+  #home.compact .sections button { font-size: calc(var(--u) * 3.4); padding: calc(var(--u) * 1.7) calc(var(--u) * 1.6); }
+  #home.compact .sections button span { font-size: calc(var(--u) * 3); }
+  #home.tight .hello, #home.tight .top { display: none; }
   #toast { position: fixed; left: calc(var(--u) * 4); right: calc(var(--u) * 4); bottom: calc(var(--u) * 4); background: #1a1a1a; border: calc(var(--u) * .5) solid var(--accent);
     border-radius: calc(var(--u) * 2.5); padding: calc(var(--u) * 3); font-size: calc(var(--u) * 4.4); line-height: 1.35; text-align: center; display: none; z-index: 9; }
   #toast.on { display: block; }
@@ -428,6 +433,7 @@ const spoken = s => s.replace(/\bC\$/g, 'Canadian $').replace(/—/g, ', ').repl
 /* ---------- screens + Back ---------- */
 function show(id, focusId) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  if (id === 'home' && brief && $('bStart')) fitHome();   // measure once it is on screen
   if (focusId) setTimeout(() => { const el = $(focusId); el && el.focus(); }, 0);
 }
 window.addEventListener('popstate', e => {
@@ -467,6 +473,7 @@ function renderHome() {
     <div class="sections">${p.sections.map((s, i) => `<button data-s="${i}">${esc(s.name)}<span>${s.items.length}</span></button>`).join('')}<button class="close" id="bCloseHome">✕ Close</button></div>`;
   $('bStart').onclick = () => openAt(0);
   $('bCloseHome').onclick = closeApp;
+  fitHome();
   if ($('bDiaryHome')) $('bDiaryHome').onclick = openDiary;
   // ▶ onto the newest day goes back to the normal (newest) view, so today's live watch numbers and picks show.
   if (prevDay) $('bPrevBrief').onclick = () => openDay(prevDay, 'bPrevBrief');
@@ -475,6 +482,13 @@ function renderHome() {
   $('bListen').onclick = () => { openAt(0); startReading(); };
   $('home').querySelectorAll('.sections button').forEach(b => b.onclick = () => openAt(deck.findIndex(c => c.si === +b.dataset.s)));
 }
+function fitHome() {
+  const h = $('home'); h.classList.remove('compact', 'tight');
+  const over = () => h.scrollHeight > h.clientHeight + 2;
+  if (over()) h.classList.add('compact');
+  if (over()) h.classList.add('tight');
+}
+window.addEventListener('resize', () => { if ($('home').classList.contains('active') && brief) fitHome(); });
 function openAt(i) {
   if (!document.getElementById('card').classList.contains('active')) history.pushState({ screen: 'card' }, '');
   at = Math.max(0, Math.min(deck.length - 1, i));
