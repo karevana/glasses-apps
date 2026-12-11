@@ -23,6 +23,7 @@
   html, body { margin: 0; height: 100%; background: #000; color: var(--text);
     font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
   .screen { position: absolute; inset: 0; display: none; flex-direction: column; padding: calc(var(--u) * 3.5); gap: calc(var(--u) * 1.8); }
+  #home.screen { gap: calc(var(--u) * 1.1); }   /* Home fits 600x600 with the ✕ Close in the corner */
   .screen.active { display: flex; }
   button { font: inherit; color: inherit; background: #111; border: calc(var(--u) * .5) solid #333; border-radius: calc(var(--u) * 2.5); cursor: pointer;
     padding: calc(var(--u) * 2) calc(var(--u) * 1.2); font-size: calc(var(--u) * 4.3); font-weight: 700; }
