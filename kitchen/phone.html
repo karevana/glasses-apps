@@ -168,6 +168,11 @@
       <button class="wide" id="bRcShoot" style="margin:0">📷 Photo a receipt</button>
       <button class="wide plain" id="bRcPick" style="margin:0">🖼 Choose photo</button>
     </div>
+    <button class="wide plain" id="bRcSay">✍️ No photo? Say or type what you bought</button>
+    <div class="hidden" id="rcSayBox">
+      <textarea class="field" id="rcSayText" rows="4" style="margin-top:10px" placeholder="e.g. a dozen eggs, 2 kg chicken thighs, milk, frozen peas, bacon at No Frills. Tap the 🎤 on your keyboard to talk."></textarea>
+      <button class="wide" id="bRcSayGo">Make the list ›</button>
+    </div>
     <input type="file" id="fRcCam" accept="image/*" capture="environment">
     <input type="file" id="fRcPick" accept="image/*">
     <div class="hint">The photo is only used to read the items, then thrown away. It is not saved anywhere (receipts can show card and loyalty numbers).</div>
@@ -297,8 +302,8 @@ paintLoc();
 $('bScan').onclick = () => { draft = []; shots = []; $('shots').innerHTML = ''; status('scanStatus', ''); $('bReview').disabled = true;
   $('scanCard').classList.remove('hidden'); $('reviewCard').classList.add('hidden'); $('scanCard').scrollIntoView({ behavior: 'smooth' }); };
 $('bCancelScan').onclick = () => { $('scanCard').classList.add('hidden'); draft = []; };
-$('bShoot').onclick = () => $('fCam').click();
-$('bPickPh').onclick = () => $('fPick').click();
+$('bShoot').onclick = () => { camOpening('pantry'); $('fCam').click(); };
+$('bPickPh').onclick = () => { camOpening('pantry'); $('fPick').click(); };
 function resize(file, max = 1600) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), img = new Image();
@@ -309,6 +314,7 @@ function resize(file, max = 1600) {
   });
 }
 async function scanFiles(files, input) {
+  camBack();
   const where = loc;
   for (const f of files) {
     pending++; paintShots();
@@ -471,9 +477,31 @@ $('bSlRefresh').onclick = () => { $('shopList').innerHTML = '<div class="status"
 // Privacy: the photo lives only in memory while it is read, then it is dropped. Only item lines are saved.
 let rc = null;                     // receipt being checked: { store, date, total, lines[], duplicate, fixing? }
 const recentRc = () => store.get('kitchen.receipts') || [];   // last 5 saved receipts (lines + pantry changes, no photo) for Undo / Fix
-$('bRcShoot').onclick = () => $('fRcCam').click();
-$('bRcPick').onclick = () => $('fRcPick').click();
+// Some phones close the browser page while the camera app is open; the page then reloads without the photo.
+// Remember that the camera was opened; if the page comes back fresh with that note still there, say what happened.
+const CAM = 'kitchen.camOpen';
+function camOpening(what) { try { sessionStorage.setItem(CAM, JSON.stringify({ what, t: Date.now() })); } catch (e) {} }
+function camBack() { try { sessionStorage.removeItem(CAM); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(camBack, 1500); });   // page survived: nothing to report
+$('bRcShoot').onclick = () => { camOpening('receipt'); $('fRcCam').click(); };
+$('bRcPick').onclick = () => { camOpening('receipt'); $('fRcPick').click(); };
+$('bRcSay').onclick = () => { $('rcSayBox').classList.toggle('hidden'); if (!$('rcSayBox').classList.contains('hidden')) $('rcSayText').focus(); };
+$('bRcSayGo').onclick = async () => {
+  const text = $('rcSayText').value.trim();
+  if (!text) { status('rcStatus', 'Say or type what you bought first.', 'err'); $('rcSayText').focus(); return; }
+  $('bRcSayGo').disabled = true; status('rcStatus', busy('Making the list… a few seconds'));
+  try {
+    const d = await post('sh-groceries-say', { text }, 60000);
+    if (!d.lines.length) throw new Error('No products found in that. Try again, with commas between items.');
+    rc = { store: d.store, date: d.date || todayStr(), total: null, duplicate: null,
+      lines: d.lines.map(l => ({ item: l.item, printed: '', quantity: l.quantity, unit: l.unit, price: l.price, to_pantry: l.food, location: l.location, category: l.category, food: l.food })) };
+    status('rcStatus', ''); $('rcSayText').value = ''; $('rcSayBox').classList.add('hidden');
+    openConfirm();
+  } catch (e) { status('rcStatus', esc(e.message), 'err'); }
+  finally { $('bRcSayGo').disabled = false; }
+};
 async function readReceipt(file, input) {
+  camBack();
   status('rcStatus', busy('Reading the receipt… about 10 seconds'));
   let img = null;
   try {
@@ -577,6 +605,14 @@ function renderRecent() {
 load();
 loadShopping();
 renderRecent();
+(() => {   // the page restarted while the camera or gallery was open -> explain and offer the other ways
+  let c = null; try { c = JSON.parse(sessionStorage.getItem(CAM)); } catch (e) {}
+  camBack();
+  if (!c || Date.now() - c.t > 15 * 60000) return;
+  const tip = 'Your phone closed this page while the camera was open, so the photo didn\'t come back. Easiest fix: take the photo with your phone\'s own Camera app first, then tap 🖼 Choose photo and pick it.';
+  if (c.what === 'receipt') { status('rcStatus', esc(tip) + ' Or tap ✍️ and say what you bought.', 'err'); setTimeout(() => $('receiptCard').scrollIntoView({ behavior: 'smooth' }), 600); }
+  else status('pStatus', esc(tip) + ' Or use ＋ Add to list to say items.', 'err');
+})();
 </script>
 </body>
 </html>
