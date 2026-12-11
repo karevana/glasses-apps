@@ -102,6 +102,14 @@
   #diary .row2 { margin-top: auto; }
   .dsaid { color: var(--text); font-size: calc(var(--u) * 4.4); line-height: 1.35; max-height: calc(var(--u) * 40); overflow: hidden; }
   .hidden { display: none !important; }
+
+  /* ---------- ✕ Close: leave the app for the glasses' main menu ---------- */
+  .xbtn { padding: calc(var(--u) * 1.2) calc(var(--u) * 2.4); font-size: calc(var(--u) * 3.6); }
+  .bar .right { display: flex; align-items: center; gap: calc(var(--u) * 2); }
+  .sections button.close { color: var(--dim); justify-content: center; }
+  #toast { position: fixed; left: calc(var(--u) * 4); right: calc(var(--u) * 4); bottom: calc(var(--u) * 4); background: #1a1a1a; border: calc(var(--u) * .5) solid var(--accent);
+    border-radius: calc(var(--u) * 2.5); padding: calc(var(--u) * 3); font-size: calc(var(--u) * 4.4); line-height: 1.35; text-align: center; display: none; z-index: 9; }
+  #toast.on { display: block; }
 </style>
 </head>
 <body>
@@ -111,7 +119,7 @@
 </section>
 
 <section class="screen" id="card">
-  <div class="bar"><div class="sec" id="secName"></div><div class="count" id="count"></div></div>
+  <div class="bar"><div class="sec" id="secName"></div><div class="right"><div class="count" id="count"></div><button class="xbtn" id="bCloseCard" aria-label="Close the brief">✕ Close</button></div></div>
   <div class="dots" id="dots"></div>
   <div id="body"></div>
   <div class="react" id="react" hidden></div>
@@ -121,6 +129,8 @@
     <button class="go" id="bNext">Next ▶</button>
   </div>
 </section>
+
+<div id="toast"></div>
 
 <!-- DIARY: one free-form note a night, spoken into the box (pinch, then talk). Saved to Muse Test Log > Daily Reflection;
      Sally may ask about it in the next morning's "Diary follow-up". Part of the Morning Brief, not Stronger Humans. -->
@@ -377,6 +387,24 @@ $('bDiarySave').onclick = () => {
   saveDiary(t);
 };
 
+/* ---------- ✕ Close: back to the glasses' main menu ---------- */
+// Web apps can't always close themselves. Try; if the page is still showing, go to Home and say how to leave.
+let toastT;
+function toast(text, ms = 9000) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+function closeApp() {
+  stopReading();
+  try { window.close(); } catch (e) {}
+  setTimeout(() => {
+    if (document.hidden) return;
+    const hint = 'To get back to the main menu: swipe back, then swipe back once more.';
+    const atHome = () => !history.state || history.state.screen === 'home';
+    if (atHome()) { toast(hint, 12000); return; }
+    history.back();   // card -> Home (from the diary it may take two steps)
+    setTimeout(() => { if (!atHome()) history.back(); setTimeout(() => toast(hint, 12000), 150); }, 250);
+  }, 400);
+}
+$('bCloseCard').onclick = closeApp;
+
 /* ---------- build the deck ---------- */
 let brief = null, deck = [], at = 0;
 function buildDeck() {
@@ -436,8 +464,9 @@ function renderHome() {
     </div>
     ${stale || brief.offline ? `<button id="bRefresh">↻ Refresh</button>` : ''}
     ${p.sections[0] && p.sections[0].items.find(i => i.kind === 'story') ? `<div class="top"><small>Top story</small><div>${esc(p.sections[0].items.find(i => i.kind === 'story').head)}</div></div>` : ''}
-    <div class="sections">${p.sections.map((s, i) => `<button data-s="${i}">${esc(s.name)}<span>${s.items.length}</span></button>`).join('')}</div>`;
+    <div class="sections">${p.sections.map((s, i) => `<button data-s="${i}">${esc(s.name)}<span>${s.items.length}</span></button>`).join('')}<button class="close" id="bCloseHome">✕ Close</button></div>`;
   $('bStart').onclick = () => openAt(0);
+  $('bCloseHome').onclick = closeApp;
   if ($('bDiaryHome')) $('bDiaryHome').onclick = openDiary;
   // ▶ onto the newest day goes back to the normal (newest) view, so today's live watch numbers and picks show.
   if (prevDay) $('bPrevBrief').onclick = () => openDay(prevDay, 'bPrevBrief');
