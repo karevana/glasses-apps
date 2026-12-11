@@ -35,6 +35,7 @@
   .brand span { color: var(--accent); }
   .date { color: var(--dim); font-size: calc(var(--u) * 4); }
   .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--u) * 1.8); margin-top: auto; }
+  #today .row { grid-template-columns: 1.3fr 1fr 1fr auto; }   /* + the ✕ (close.js) */
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.8); margin-top: auto; }
   .msg { color: var(--dim); font-size: calc(var(--u) * 4.2); line-height: 1.35; text-align: center; margin: auto 0; }
   .msg b { color: var(--text); }
@@ -449,5 +450,6 @@ history.replaceState({ screen: 'today', depth: 0 }, '');
 show('today', 'bLog');
 loadToday();
 </script>
+<script src="../close.js" data-into="#today .row" data-short="1"></script>
 </body>
 </html>
