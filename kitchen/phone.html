@@ -546,7 +546,8 @@ function renderLines() {
 function paintSum() {
   const sum = rc.lines.reduce((a, l) => a + (Number(l.price) || 0), 0);
   const n = rc.lines.filter(l => l.to_pantry).length;
-  $('rcSum').textContent = `${rc.lines.length} lines · ${n} into the pantry · lines add up to $${sum.toFixed(2)}${rc.total ? ` · receipt total $${Number(rc.total).toFixed(2)} (incl. tax)` : ''}`;
+  const priced = rc.lines.some(l => String(l.price).trim() !== '');
+  $('rcSum').textContent = `${rc.lines.length} lines · ${n} into the pantry${priced ? ` · lines add up to $${sum.toFixed(2)}` : ''}${rc.total ? ` · receipt total $${Number(rc.total).toFixed(2)} (incl. tax)` : ''}`;
 }
 $('bRcAddLine').onclick = () => { rc.lines.push({ item: '', quantity: 1, unit: '', price: '', to_pantry: true, location: 'Pantry', category: 'other', food: true }); renderLines(); };
 $('bRcCancel').onclick = () => { rc = null; $('rcConfirm').classList.add('hidden'); };
