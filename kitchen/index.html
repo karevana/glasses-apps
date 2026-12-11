@@ -110,8 +110,9 @@
   .igrid { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.6); margin-top: auto; }
   .igrid .full { grid-column: 1 / -1; }
 
+  #recipe .row { grid-template-columns: 1fr 1fr 1.4fr auto; }   /* room for the ✕ (close.js) */
 </style>
-<script src="../close.js" data-into="#home .top"></script>
+<script src="../close.js" data-into="#home .top" data-into-short="#pantry .top, #item .top, #pick .top, #step .top, #used .top, #recipe .row"></script>
 </head>
 <body>
 <div id="timers"></div>

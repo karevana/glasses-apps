@@ -8,7 +8,8 @@
  * Load it in <head>, before the app's own script, so it can count the screens the app opens:
  *   <script src="../close.js" data-corner="#home"></script>       a small button in the top-right corner of that screen
  *   <script src="../close.js" data-into="#home .top"></script>    the button added at the end of that row
- *   data-short="1"  shows just "✕" (for tight rows)
+ *   data-into-short="#play .bar, #x .row"   just "✕" at the end of those rows (header bars, button rows)
+ *   data-short="1"  makes every button just "✕"
  *   no data-…        adds no button; the app wires its own buttons to window.glassesClose()
  * Several selectors may be given, comma separated (one button per screen).
  * Before leaving it calls window.beforeGlassesClose() if the app defines it (e.g. to stop a timer or save).
@@ -71,22 +72,31 @@
     }, 2500);
   };
 
-  function make(corner) {
+  function make(corner, short) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'gx-close' + (corner ? ' gx-corner' : '');
-    b.textContent = me.dataset.short ? '✕' : '✕ Close';
-    b.setAttribute('aria-label', 'Close: back to the main menu');
+    b.textContent = short ? '✕' : '✕ Close';
+    b.setAttribute('aria-label', 'Close the app');
     b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); window.glassesClose(); });
     return b;
   }
-  function place() {
-    (me.dataset.corner || '').split(',').map(s => s.trim()).filter(Boolean).forEach(sel => {
-      const host = document.querySelector(sel); if (host && !host.querySelector(':scope > .gx-close')) host.appendChild(make(true));
-    });
-    (me.dataset.into || '').split(',').map(s => s.trim()).filter(Boolean).forEach(sel => {
-      const host = document.querySelector(sel); if (host && !host.querySelector(':scope > .gx-close')) host.appendChild(make(false));
-    });
+  const list = v => (v || '').split(',').map(x => x.trim()).filter(Boolean);
+  const allShort = !!me.dataset.short;
+  function addTo(sel, corner, short) {
+    document.querySelectorAll(sel).forEach(host => { if (!host.querySelector(':scope > .gx-close')) host.appendChild(make(corner, short)); });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', place); else place();
+  function place() {
+    list(me.dataset.corner).forEach(sel => addTo(sel, true, allShort));
+    list(me.dataset.into).forEach(sel => addTo(sel, false, allShort));
+    list(me.dataset.intoShort).forEach(sel => addTo(sel, false, true));   // ✕ only, for button rows and header bars
+  }
+  // Some apps rebuild a row's buttons (e.g. a reading screen); put the ✕ back whenever that happens.
+  let queued = false;
+  function watch() {
+    place();
+    new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; place(); }); })
+      .observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
 })();
