@@ -484,7 +484,7 @@ function renderHome() {
 }
 function fitHome() {
   const h = $('home'); h.classList.remove('compact', 'tight');
-  const over = () => h.scrollHeight > h.clientHeight + 2;
+  const over = () => h.scrollHeight > h.clientHeight;
   if (over()) h.classList.add('compact');
   if (over()) h.classList.add('tight');
 }
