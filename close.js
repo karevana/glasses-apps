@@ -1,10 +1,9 @@
 /* Shared "✕ Close" for Karen's glasses web apps: get back to the glasses' main menu.
  *
- * What the glasses allow (found 2026-12-11): a web app can't close itself. window.close() makes the glasses
- * RESTART the app, and the only way out to the main menu is the glasses' own Back gesture from the app's first screen
- * (Meta: "the native shell integrates with standard browser history").
- * So ✕ Close jumps straight back to the app's first screen (undoing every screen opened since), stops read-aloud,
- * and shows "Swipe back once to go to the main menu". One swipe then leaves the app, from anywhere.
+ * ✕ Close calls window.close() and waits 2.5 s. Meta's docs give web apps no exit command; the Back gesture arrives as
+ * an 'Escape' key and the shell follows browser history. If the app is still showing after 2.5 s, it jumps back to the
+ * app's first screen (undoing every screen opened since) and shows "Swipe back once to go to the main menu".
+ * (2026-12-11: the first version jumped back 0.4 s after window.close(); Karen saw it start to close, then come back.)
  *
  * Load it in <head>, before the app's own script, so it can count the screens the app opens:
  *   <script src="../close.js" data-corner="#home"></script>       a small button in the top-right corner of that screen
@@ -51,16 +50,25 @@
     leaveEl.classList.add('on'); clearTimeout(leaveT); leaveT = setTimeout(hideLeave, 20000);
   }
 
+  // Try the browser's own close first and leave it alone (the first version jumped back after 0.4 s, which may have
+  // interrupted a close that was under way). Only if the app is still showing after 2.5 s: back to the first screen + the swipe card.
+  let closing = false;
   window.glassesClose = function () {
+    if (closing) return; closing = true;
     try { if (typeof window.beforeGlassesClose === 'function') window.beforeGlassesClose(); } catch (e) {}
     try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {}
-    const d = depth();
-    if (d > 0) {   // undo every screen opened since the app started; the app's own Back handling shows its first screen
-      const once = () => { window.removeEventListener('popstate', once); setTimeout(showLeave, 120); };
-      window.addEventListener('popstate', once);
-      H.go(-d);
-      setTimeout(() => { window.removeEventListener('popstate', once); showLeave(); }, 900);   // in case no popstate arrives
-    } else showLeave();
+    try { window.close(); } catch (e) {}
+    setTimeout(() => {
+      closing = false;
+      if (document.hidden) return;   // it closed (or is closing)
+      const d = depth();
+      if (d > 0) {   // undo every screen opened since the app started; the app's own Back handling shows its first screen
+        const once = () => { window.removeEventListener('popstate', once); setTimeout(showLeave, 120); };
+        window.addEventListener('popstate', once);
+        H.go(-d);
+        setTimeout(() => { window.removeEventListener('popstate', once); showLeave(); }, 900);
+      } else showLeave();
+    }, 2500);
   };
 
   function make(corner) {
