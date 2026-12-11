@@ -67,6 +67,7 @@
   .hint { color: var(--warn); font-size: calc(var(--u) * 3.8); text-align: center; min-height: 1.3em; }
   .xbtn { padding: calc(var(--u) * 1.4) calc(var(--u) * 2.6); font-size: calc(var(--u) * 3.8); }
 </style>
+<script src="../close.js"></script>
 </head>
 <body>
 
@@ -260,15 +261,7 @@ $('bAnother').onclick = () => { history.replaceState({ screen: 'add' }, ''); $('
 $('bSavedList').onclick = () => history.back();
 // Web apps can't close themselves on the glasses unless the glasses allow it, so try,
 // and if the app is still open, go back to the main list and say how to close it.
-function closeApp() {
-  try { window.close(); } catch (e) {}
-  setTimeout(() => {
-    if (document.hidden) return;
-    const hint = 'To close: swipe back, then swipe back once more.';
-    if (history.state && history.state.screen !== 'list') { history.back(); setTimeout(() => toast(hint, true, 12000), 150); }
-    else toast(hint, true, 12000);
-  }, 400);
-}
+function closeApp() { window.glassesClose(); }   // shared close.js
 $('bClose').onclick = closeApp;
 $('bCloseList').onclick = closeApp;
 

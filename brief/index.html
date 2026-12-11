@@ -116,6 +116,7 @@
     border-radius: calc(var(--u) * 2.5); padding: calc(var(--u) * 3); font-size: calc(var(--u) * 4.4); line-height: 1.35; text-align: center; display: none; z-index: 9; }
   #toast.on { display: block; }
 </style>
+<script src="../close.js"></script>
 </head>
 <body>
 
@@ -396,18 +397,8 @@ $('bDiarySave').onclick = () => {
 // Web apps can't always close themselves. Try; if the page is still showing, go to Home and say how to leave.
 let toastT;
 function toast(text, ms = 9000) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
-function closeApp() {
-  stopReading();
-  try { window.close(); } catch (e) {}
-  setTimeout(() => {
-    if (document.hidden) return;
-    const hint = 'To get back to the main menu: swipe back, then swipe back once more.';
-    const atHome = () => !history.state || history.state.screen === 'home';
-    if (atHome()) { toast(hint, 12000); return; }
-    history.back();   // card -> Home (from the diary it may take two steps)
-    setTimeout(() => { if (!atHome()) history.back(); setTimeout(() => toast(hint, 12000), 150); }, 250);
-  }, 400);
-}
+function closeApp() { window.glassesClose(); }   // shared close.js: back to Home, then "swipe back once"
+window.beforeGlassesClose = () => stopReading();
 $('bCloseCard').onclick = closeApp;
 
 /* ---------- build the deck ---------- */
@@ -480,7 +471,7 @@ function renderHome() {
   if (nextDay) $('bNextBrief').onclick = () => openDay(nextDay === ds[ds.length - 1] ? '' : nextDay, 'bNextBrief');
   if ($('bRefresh')) $('bRefresh').onclick = reload;
   $('bListen').onclick = () => { openAt(0); startReading(); };
-  $('home').querySelectorAll('.sections button').forEach(b => b.onclick = () => openAt(deck.findIndex(c => c.si === +b.dataset.s)));
+  $('home').querySelectorAll('.sections button[data-s]').forEach(b => b.onclick = () => openAt(deck.findIndex(c => c.si === +b.dataset.s)));
 }
 function fitHome() {
   const h = $('home'); h.classList.remove('compact', 'tight');
