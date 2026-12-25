@@ -102,7 +102,7 @@
   .field::placeholder { color: #7d8a90; }
   .field:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 calc(var(--u) * .6) var(--focus); }
   .limits { color: #7d8a90; font-size: calc(var(--u) * 3.3); line-height: 1.35; margin-top: auto; }
-  #ask .row3, #diary .row2, #wait .row2 { margin-top: calc(var(--u) * 1); }
+  #ask .row3, #diary .row2 { margin-top: calc(var(--u) * 1); }
   #diary .row2 { margin-top: auto; }
   .dsaid { color: var(--text); font-size: calc(var(--u) * 4.4); line-height: 1.35; max-height: calc(var(--u) * 40); overflow: hidden; }
   .think { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: calc(var(--u) * 2.2); }
@@ -149,10 +149,7 @@
 <section class="screen" id="wait">
   <div class="bar"><div class="dtitle">💬 Ask Sally</div><button class="xbtn" data-x aria-label="Close Sally">✕ Close</button></div>
   <div class="think" id="thinkBox"></div>
-  <div class="row2">
-    <button id="bWaitMenu">Menu</button>
-    <button class="go" id="bWaitCheck">Check now</button>
-  </div>
+  <button id="bWaitMenu">☰ Menu</button>
 </section>
 
 <!-- DIARY: one free-form note, spoken into the box. Saved to Muse Test Log > Daily Reflection; Sally follows up in the next brief. -->
@@ -742,8 +739,6 @@ async function checkAnswer() {
   pollT = setTimeout(checkAnswer, POLL_GAPS[pollTries] || 20000);
 }
 $('bWaitMenu').onclick = () => history.back();
-$('bWaitCheck').onclick = () => { if (!pollId) { const p = pending(); if (!p.length) return; pollId = p[p.length - 1].id; } pollTries = Math.max(0, pollTries - 1);
-  const item = pending().find(p => p.id === pollId); if (item) { thinking(item, true); } };
 // On opening Sally: one quiet check per waiting question (no repeated polling in the background — battery first).
 async function checkPendingOnce() {
   const list = pending(); if (!list.length || !KEY()) return;
