@@ -700,7 +700,9 @@ $('bAskSend').onclick = async () => {
   $('bAskSend').disabled = true; $('askHint').textContent = 'Sending to Sally…'; $('askHint').classList.remove('err');
   const d = await call(ASK_API, { method: 'POST', body: new URLSearchParams({ k: KEY(), question: q }) }, 15000);
   $('bAskSend').disabled = false;
-  if (!d.ok || !d.id) { $('askHint').textContent = 'Not sent: ' + (d.error || 'try again.'); $('askHint').classList.add('err'); return; }
+  if (!d.ok || !d.id) {
+    const why = d.error === 'No connection.' || d.notBuilt ? "couldn't reach Sally's queue in n8n. If it keeps happening, Ask Sally isn't switched on yet." : (d.error || 'try again.');
+    $('askHint').textContent = 'Not sent: ' + why; $('askHint').classList.add('err'); return; }
   const item = { id: String(d.id), q, asked_at: d.asked_at || new Date().toISOString() };
   savePending(pending().concat(item));
   thinking(item, true);
