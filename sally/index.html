@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Sally on Meta Ray-Ban Display: a thin window on Karen's own data — morning brief, picks, music, meditation, diary and Ask Sally.">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<title>Sally</title>
+<style>
+  /* Sally Window for the glasses (spec from Sally, Dec 24 2026).
+     A thin window: Karen's data stays in her Google Sheets, her logic in her n8n; this page only shows it.
+     Additive display: black = see-through, so bright text on black. One idea per screen. Gestures = arrow keys + Enter. */
+  :root {
+    --accent: #c9a2ff;   /* Sally violet */
+    --gold: #ffc44d;
+    --text: #ffffff;
+    --dim: #a9b7be;
+    --up: #6ee7a8; --down: #ff9a8a;
+    --focus: #ffd84a;
+    --u: min(1vw, 1vh);  /* 600x600 => 6px */
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; padding: calc(var(--u) * 3.5); gap: calc(var(--u) * 2); }
+  .screen.active { display: flex; }
+  button { font: inherit; color: inherit; background: #111; border: calc(var(--u) * .5) solid #333; border-radius: calc(var(--u) * 2.5);
+    cursor: pointer; padding: calc(var(--u) * 2.2) calc(var(--u) * 1.5); font-size: calc(var(--u) * 4.4); font-weight: 700; }
+  button.go { background: #1d1030; border-color: var(--accent); }
+  button:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 calc(var(--u) * .6) var(--focus); }
+  button:disabled { opacity: .3; }
+  .msg { color: var(--dim); font-size: calc(var(--u) * 4.4); line-height: 1.35; text-align: center; margin: auto 0; }
+  .spin { width: calc(var(--u) * 8); height: calc(var(--u) * 8); margin: 0 auto calc(var(--u) * 3); border-radius: 50%;
+    border: calc(var(--u) * 1) solid #222; border-top-color: var(--accent); animation: s .9s linear infinite; }
+  .spin.slow { animation-duration: 2.4s; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.8); }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: calc(var(--u) * 1.8); }
+  .row3 button { font-size: calc(var(--u) * 4); padding: calc(var(--u) * 2.2) calc(var(--u) * 1); }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--u) * 2); }
+  .bar .right { display: flex; align-items: center; gap: calc(var(--u) * 2); }
+  .xbtn { padding: calc(var(--u) * 1.2) calc(var(--u) * 2.4); font-size: calc(var(--u) * 3.6); color: #cfd6da; flex: none; }
+
+  /* ---------- home: date, one-line greeting, the menu ---------- */
+  .dayrow { display: grid; grid-template-columns: calc(var(--u) * 12) 1fr calc(var(--u) * 12); gap: calc(var(--u) * 1.8); align-items: center; }
+  .dayrow button { padding: calc(var(--u) * 1.4) 0; font-size: calc(var(--u) * 4.2); }
+  .dayrow button:disabled { opacity: .25; }
+  .dayrow .mid { text-align: center; }
+  .kicker { color: var(--accent); font-size: calc(var(--u) * 3.8); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .day { font-size: calc(var(--u) * 7.4); font-weight: 800; line-height: 1.05; }
+  .hello { color: var(--dim); font-size: calc(var(--u) * 4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+  .note { color: var(--gold); font-size: calc(var(--u) * 3.6); text-align: center; }
+  .note.err { color: var(--down); }
+  .menu { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.6); margin-top: auto; }
+  .menu button { text-align: left; font-size: calc(var(--u) * 4.2); padding: calc(var(--u) * 2.4) calc(var(--u) * 2.4); line-height: 1.2; }
+  .menu button small { display: block; color: var(--dim); font-weight: 600; font-size: calc(var(--u) * 3.2); margin-top: calc(var(--u) * .6); }
+  .menu button small.new { color: var(--up); }
+  button.moon { background: #0d1530; border-color: #8fa8ff; }
+  #home .row2 button { font-size: calc(var(--u) * 4); padding: calc(var(--u) * 1.8) calc(var(--u) * 1); }
+
+  /* ---------- cards (brief, picks, music, meditation, Sally's answers) ---------- */
+  .sec { color: var(--accent); font-size: calc(var(--u) * 4); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sec small { color: var(--dim); font-weight: 600; letter-spacing: 0; text-transform: none; margin-left: calc(var(--u) * 1.4); }
+  .count { color: var(--dim); font-size: calc(var(--u) * 3.6); white-space: nowrap; }
+  .dots { display: flex; gap: calc(var(--u) * .8); }
+  .dots i { flex: 1; height: calc(var(--u) * .7); background: #262626; border-radius: 99px; }
+  .dots i.on { background: var(--accent); }
+  #body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 2.2); }
+  .head { font-weight: 800; line-height: 1.18; }
+  .detail { color: var(--dim); line-height: 1.35; }
+  .para { line-height: 1.4; }
+  .list { display: flex; flex-direction: column; gap: calc(var(--u) * 1.2); }
+  .list div { display: flex; justify-content: space-between; gap: calc(var(--u) * 2); border-bottom: 1px solid #1f1f1f; padding-bottom: calc(var(--u) * .8); }
+  .list b { font-weight: 800; flex: 0 0 auto; max-width: 58%; }
+  .list .dn { color: var(--down); } .list .up { color: var(--up); }
+  .list span { color: var(--dim); text-align: right; }
+  .ctl { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: calc(var(--u) * 1.6); }
+  .pcat { color: var(--accent); font-size: calc(var(--u) * 4.2); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .react { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: calc(var(--u) * 1.6); }
+  .react[hidden] { display: none; }
+  .react button { font-size: calc(var(--u) * 4); padding: calc(var(--u) * 2) calc(var(--u) * 1); }
+  .react button.watch { grid-column: 1 / -1; background: #1d1030; border-color: var(--accent); }
+  .react.two { grid-template-columns: 1.4fr 1fr; }
+  .react.two button.watch { grid-column: auto; }
+  .saved { text-align: center; }
+  .saved .tick { font-size: calc(var(--u) * 16); line-height: 1; color: var(--up); }
+  .saved .what { font-size: calc(var(--u) * 6); font-weight: 800; margin-top: calc(var(--u) * 2); }
+  .saved .sub { color: var(--dim); font-size: calc(var(--u) * 4); margin-top: calc(var(--u) * 1.5); line-height: 1.35; }
+  .saved.err .tick { color: var(--down); }
+  #bRead.on { background: #1d1030; border-color: var(--accent); color: var(--accent); }
+
+  /* ---------- Ask Sally / thinking / diary ---------- */
+  .dtitle { color: var(--accent); font-size: calc(var(--u) * 4.4); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  #diary .dtitle { color: #8fa8ff; }
+  .dlabel { color: var(--dim); font-size: calc(var(--u) * 4); line-height: 1.35; }
+  .dlabel.err { color: var(--down); }
+  .field { width: 100%; font: inherit; color: inherit; background: #0d0d0d; border: calc(var(--u) * .5) solid #444; border-radius: calc(var(--u) * 2.5);
+    padding: calc(var(--u) * 3); font-size: calc(var(--u) * 5); }
+  .field::placeholder { color: #7d8a90; }
+  .field:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 calc(var(--u) * .6) var(--focus); }
+  .limits { color: #7d8a90; font-size: calc(var(--u) * 3.3); line-height: 1.35; margin-top: auto; }
+  #ask .row3, #diary .row2, #wait .row2 { margin-top: calc(var(--u) * 1); }
+  #diary .row2 { margin-top: auto; }
+  .dsaid { color: var(--text); font-size: calc(var(--u) * 4.4); line-height: 1.35; max-height: calc(var(--u) * 40); overflow: hidden; }
+  .think { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: calc(var(--u) * 2.2); }
+  .think .what { font-size: calc(var(--u) * 6.4); font-weight: 800; }
+  .think .q { color: var(--text); font-size: calc(var(--u) * 4.4); line-height: 1.35; max-height: calc(var(--u) * 24); overflow: hidden; }
+  .think .sub { color: var(--dim); font-size: calc(var(--u) * 3.8); line-height: 1.35; }
+</style>
+<script src="../close.js?v=3"></script>
+</head>
+<body>
+
+<!-- HOME: date, a one-line greeting and the menu. ◀ ▶ step through earlier days (brief, picks, music, meditation). -->
+<section class="screen active" id="home">
+  <div class="msg"><div class="spin"></div>Opening Sally…</div>
+</section>
+
+<!-- CARDS: one idea per card; Back / Read / Next -->
+<section class="screen" id="card">
+  <div class="bar"><div class="sec" id="secName"></div><div class="right"><div class="count" id="count"></div><button class="xbtn" data-x aria-label="Close Sally">✕ Close</button></div></div>
+  <div class="dots" id="dots"></div>
+  <div id="body"></div>
+  <div class="react" id="react" hidden></div>
+  <div class="ctl">
+    <button id="bPrev">◀ Back</button>
+    <button id="bRead">🔊 Read</button>
+    <button class="go" id="bNext">Next ▶</button>
+  </div>
+</section>
+
+<!-- ASK SALLY: pinch the box and speak (the glasses' own dictation), then Ask. -->
+<section class="screen" id="ask">
+  <div class="bar"><div class="dtitle">💬 Ask Sally</div><button class="xbtn" data-x aria-label="Close Sally">✕ Close</button></div>
+  <input id="q" class="field" type="text" maxlength="1000" placeholder="Pinch, then ask" autocomplete="off">
+  <div class="dlabel" id="askHint">Say your question, then press Ask.</div>
+  <div class="row3">
+    <button id="bAskBack">Back</button>
+    <button id="bAskLast" disabled>Last answer</button>
+    <button class="go" id="bAskSend">Ask</button>
+  </div>
+  <div class="limits">Sally is not instant chat: an answer can take a little while. No wake word — she hears nothing until this app is open. Keep your phone nearby.</div>
+</section>
+
+<!-- SALLY'S THINKING: calm card while the question waits in the Ask Sally queue. -->
+<section class="screen" id="wait">
+  <div class="bar"><div class="dtitle">💬 Ask Sally</div><button class="xbtn" data-x aria-label="Close Sally">✕ Close</button></div>
+  <div class="think" id="thinkBox"></div>
+  <div class="row2">
+    <button id="bWaitMenu">Menu</button>
+    <button class="go" id="bWaitCheck">Check now</button>
+  </div>
+</section>
+
+<!-- DIARY: one free-form note, spoken into the box. Saved to Muse Test Log > Daily Reflection; Sally follows up in the next brief. -->
+<section class="screen" id="diary">
+  <div class="bar"><div class="dtitle">🌙 Diary note</div><button class="xbtn" data-x aria-label="Close Sally">✕ Close</button></div>
+  <div id="diaryForm" style="display:contents">
+    <div class="dlabel">Anything on your mind about today.</div>
+    <input id="note" class="field" type="text" maxlength="5000" placeholder="Pinch, then say it" autocomplete="off">
+    <div class="dlabel" id="diaryHint">Nothing is required. Say as much or as little as you like.</div>
+  </div>
+  <div id="diaryOut" class="hidden" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*2.5)"></div>
+  <div class="row2">
+    <button id="bDiaryBack">Back</button>
+    <button class="go" id="bDiarySave">Save note</button>
+  </div>
+</section>
+
+<script>
+/* All data comes through Karen's own n8n webhooks ("one door, Karen's door"). No Sheet credentials in this page.
+   The key arrives once in the app's address (?k=…), is kept on the glasses (localStorage), and is never in this public repo. */
+const N8N = 'https://n8n.rainandwind.ca/webhook/';
+const API = N8N + 'glasses-brief';                 // newest (or &date=) brief + that day's Daily Picks + Music Picks
+const FEEDBACK_API = N8N + 'glasses-brief-feedback';
+const MUSIC_API = N8N + 'glasses-music-done';
+const DIARY_API = N8N + 'glasses-brief-diary';     // -> Daily Reflection (date, note)
+const ASK_API = N8N + 'glasses-sally-ask';         // POST k, question -> {ok, id, asked_at}   (row in "Ask Sally")
+const ANSWER_API = N8N + 'glasses-sally-answer';   // GET k, id -> {ok, status: waiting|answered, answer, answered_at}
+const TUBE = '../tube/';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+// Same key as the Morning Brief (same origin), so if the brief already knows it, Sally does too.
+(() => { const k = new URLSearchParams(location.search).get('k'); if (k) store.set('brief.key', k); })();
+const KEY = () => store.get('brief.key', '');
+const pad = n => String(n).padStart(2, '0');
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+let viewDate = '';                 // '' = newest; or a YYYY-MM-DD picked with ◀ / ▶ on Home
+const briefCache = {};
+const isPast = () => !!(viewDate && viewDate !== todayISO());
+const shiftISO = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayName = s => s === todayISO() ? 'Today' : s === shiftISO(todayISO(), -1) ? 'Yesterday' : new Date(s + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long' });
+
+/* =====================================================================
+   Turn Muse's markdown brief into cards.
+   "# title", greeting paragraph, "## Section — subtitle", "- **Headline** detail" bullets, paragraphs.
+   ===================================================================== */
+const plain = s => s.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1').trim();
+const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+// YouTube links inside the brief's text (e.g. "Tonight's meditation", the exercise pick):
+// [title](url) or a bare url. The link is taken out of the words and shown as a ▶ Watch button.
+const YT_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]*(?:youtube\.com|youtu\.be)[^)\s]*)\)|<?(https?:\/\/[^\s<>]*(?:youtube\.com|youtu\.be)[^\s<>]*)>?/i;
+function takeLink(s) {
+  const m = s.match(YT_RE);
+  if (!m) return { text: s, link: '', title: '' };
+  const link = (m[2] || m[3]).replace(/[)\].,;:!?'"”]+$/, '');
+  const label = m[1] && !/^(watch( it)?( here)?|link|here|video|youtube|play)$/i.test(m[1].trim()) ? m[1].trim() : '';
+  const q = s.match(/["“]([^"”]{3,140})["”]/);
+  let text = s.replace(m[0], label).replace(YT_RE, '').replace(/\(\s*\)/g, '');
+  for (let i = 0; i < 3; i++) text = text.replace(/[\s—–\-:|·(,]+$/, '').replace(/\b(?:watch(?: it)?(?: here)?|link|video|youtube|on youtube)\s*:?$/i, '');
+  return { text: text.trim(), link, title: label || (q ? q[1] : '') };
+}
+function parseBrief(md) {
+  const out = { title: '', greeting: '', signoff: '', sections: [] };
+  let sec = null;
+  const lines = md.replace(/\r/g, '').split('\n');
+  const paras = [];   // [{sec, text}] collected in order with bullets
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (/^#\s+/.test(l)) { out.title = l.replace(/^#\s+/, ''); continue; }
+    if (/^##\s+/.test(l)) {
+      const t = l.replace(/^##\s+/, '');
+      const [name, ...rest] = t.split(/\s+[—–-]\s+/);
+      sec = { name: name.trim(), sub: rest.join(' — ').trim(), items: [] };
+      out.sections.push(sec); continue;
+    }
+    if (/run id/i.test(l)) continue;                                  // housekeeping line from the worker
+    if (/^[-*•]\s+/.test(l)) {
+      const v = takeLink(l.replace(/^[-*•]\s+/, ''));               // a YouTube link becomes a ▶ button, not text
+      const t = v.text;
+      const m = t.match(/^\*\*(.+?)\*\*\s*(.*)$/);
+      const item = m ? { kind: 'story', head: m[1].replace(/[.:]$/, ''), detail: m[2].replace(/^[—–\-:,.;]\s*/, '') }
+                     : { kind: 'story', head: plain(t), detail: '' };
+      if (v.link) { item.link = v.link; item.vtitle = v.title || item.head; }
+      if (sec) sec.items.push(item);
+      continue;
+    }
+    if (!sec) { out.greeting += (out.greeting ? ' ' : '') + plain(l); continue; }
+    if (/:$/.test(l) && l.length < 70) continue;                      // "Here's what's happening close to home:"
+    const v = takeLink(l);
+    if (!v.text && !v.link) continue;
+    sec.items.push(v.link ? { kind: 'para', text: v.text || 'Video', link: v.link, vtitle: v.title || sec.name } : { kind: 'para', text: l });
+  }
+  // Sign-off: the brief's very last paragraph, when it is a goodbye line.
+  const last = out.sections[out.sections.length - 1];
+  if (last && last.items.length) {
+    const end = last.items[last.items.length - 1];
+    if (end.kind === 'para' && /that's the (morning|brief)|have a (good|great)|enjoy/i.test(end.text)) { out.signoff = plain(end.text); last.items.pop(); }
+  }
+  // Runs of short stories (like a list of stocks) become compact list cards of up to 6 rows.
+  for (const s of out.sections) {
+    const merged = []; let run = [];
+    const flush = () => {
+      if (run.length >= 4) for (let i = 0; i < run.length; i += 6) merged.push({ kind: 'list', rows: run.slice(i, i + 6) });
+      else merged.push(...run);
+      run = [];
+    };
+    for (const it of s.items) {
+      if (it.kind === 'story' && !it.link && (it.head + ' ' + it.detail).length <= 60) run.push(it);
+      else { flush(); merged.push(it); }
+    }
+    flush();
+    s.items = merged;
+  }
+  out.sections = out.sections.filter(s => s.items.length);
+  return out;
+}
+
+
+/* ---------- Today's picks: that day's row of Muse Test Log > Daily Picks (rate Done / Skipped / Loved it -> Feedback) ---------- */
+const PICKS = [['food', 'Food'], ['activity', 'Activity'], ['exercise', 'Exercise']];
+const REACTIONS = [['Done', '✓ Done'], ['Skipped', '⏭ Skipped'], ['Loved it', '♥ Loved it']];
+function addPicks(p, picks) {
+  const items = [];
+  if (picks && picks.date === (viewDate || todayISO())) {
+    for (const [cat, label] of PICKS) {
+      const text = String(picks[cat] || '').trim();
+      if (text) items.push({ kind: 'pick', cat, label, text, forDate: picks.date });
+    }
+    const title = String(picks.video_title || '').trim(), link = String(picks.video_link || '').trim();
+    if (title || link) items.push({ kind: 'video', title: title || "Today's video", link });
+  }
+  if (!items.length) items.push({ kind: 'para', text: isPast() ? 'No picks were saved for that day.' : "Today's picks aren't in yet. They come with the morning brief." });
+  const bi = p.sections.findIndex(s => /^body\b/i.test(s.name));
+  p.sections.splice(bi >= 0 ? bi + 1 : 0, 0, { name: 'Daily Picks', sub: '', items });
+}
+// What was chosen per pick on this device, so revisiting a card shows it (the Feedback tab keeps every rating).
+const ratedKey = it => `${it.forDate}|${it.cat}`;
+const rated = store.get('brief.rated', {});
+let saving = false;
+async function ratePick(it, reaction) {
+  if (saving) return;
+  saving = true; stopReading();
+  $('react').hidden = true;
+  $('body').innerHTML = `<div class="saved"><div class="spin"></div><div class="sub">Saving…</div></div>`;
+  let ok = false, msg = '';
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+    const res = await fetch(FEEDBACK_API, { method: 'POST', signal: ctrl.signal,
+      body: new URLSearchParams({ k: KEY(), for_date: it.forDate, category: it.cat, pick: it.text, feedback: reaction }) });
+    clearTimeout(t);
+    const d = await res.json(); ok = !!d.ok; msg = d.error || '';
+  } catch (e) { msg = e.name === 'AbortError' ? 'That took too long.' : 'No connection.'; }
+  if (ok) { rated[ratedKey(it)] = reaction; store.set('brief.rated', rated); }
+  $('body').innerHTML = ok
+    ? `<div class="saved"><div class="tick">✓</div><div class="what">Saved</div><div class="sub">${esc(it.label)}: ${esc(reaction)}</div></div>`
+    : `<div class="saved err"><div class="tick">!</div><div class="what">Not saved</div><div class="sub">${esc(msg || 'Try again.')}</div></div>`;
+  setTimeout(() => { saving = false; if (ok && at < deck.length - 1) at++; renderCard(); $('bNext').focus(); }, ok ? 1200 : 2200);
+  return ok;
+}
+// Video card: Enter opens the link in the Tube app, which plays it straight away.
+const ytId = link => { const m = String(link || '').match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : (/^[A-Za-z0-9_-]{11}$/.test(String(link || '')) ? link : ''); };
+function openVideo(it) {
+  stopReading();
+  const id = ytId(it.link);
+  if (id) location.href = `${TUBE}?v=${id}&title=${encodeURIComponent(it.title)}`;
+  else if (/^https?:\/\//.test(it.link)) location.href = it.link;
+}
+
+
+/* ---------- Music picks: that day's Music Picks row (guitar / sax / cymatics); ▶ Play opens the video, ✓ Done -> Music Log ---------- */
+const MUSIC_NOT_READY = "Today's music picks aren't in yet — they usually arrive with the morning brief. Try ↻ Refresh a little later.";
+function addMusic(p, m) {
+  const items = [];
+  if (m && m.week_of === (viewDate || todayISO()) && (m.is_today || isPast())) {
+    if (m.guitar_song) items.push({ kind: 'music', act: 'guitar', label: 'Guitar', title: m.guitar_song,
+      by: m.guitar_artist, note: m.why_it_fits, link: m.guitar_video,
+      pick: m.guitar_song, date: m.week_of });   // pick = the cell text exactly, so Sally can match it
+    if (m.sax_lesson) items.push({ kind: 'music', act: 'sax', label: 'Sax', title: m.sax_lesson, link: m.sax_video, pick: m.sax_lesson, date: m.week_of });
+    if (m.cymatics_frequency) items.push({ kind: 'music', act: 'cymatics', label: 'Cymatics', title: m.cymatics_frequency, link: m.cymatics_video, pick: m.cymatics_frequency, date: m.week_of });
+  }
+  if (!items.length) items.push({ kind: 'para', text: isPast() ? 'No music picks for that day.' : MUSIC_NOT_READY });
+  p.sections.push({ name: 'Evening Music', sub: '', items });
+}
+const doneKey = it => `${it.date}|${it.act}`;
+const musicDone = store.get('brief.musicDone', {});
+async function markMusicDone(it) {
+  if (saving) return;
+  saving = true; stopReading();
+  $('react').hidden = true;
+  $('body').innerHTML = `<div class="saved"><div class="spin"></div><div class="sub">Saving…</div></div>`;
+  let ok = false, msg = '';
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+    const res = await fetch(MUSIC_API, { method: 'POST', signal: ctrl.signal,
+      body: new URLSearchParams({ k: KEY(), activity: it.act, pick: it.pick, video: it.link || '' }) });
+    clearTimeout(t);
+    const d = await res.json(); ok = !!d.ok; msg = d.error || '';
+  } catch (e) { msg = e.name === 'AbortError' ? 'That took too long.' : 'No connection.'; }
+  if (ok) { musicDone[doneKey(it)] = 1; store.set('brief.musicDone', musicDone); }
+  $('body').innerHTML = ok
+    ? `<div class="saved"><div class="tick">✓</div><div class="what">Saved</div><div class="sub">${esc(it.label)}: done</div></div>`
+    : `<div class="saved err"><div class="tick">!</div><div class="what">Not saved</div><div class="sub">${esc(msg || 'Try again.')}</div></div>`;
+  setTimeout(() => { saving = false; if (ok && at < deck.length - 1) at++; renderCard(); $('bNext').focus(); }, ok ? 1200 : 2200);
+  return ok;
+}
+
+
+/* ---------- Diary note -> Daily Reflection. After midnight (before 4 AM) the note still counts as the night before. ---------- */
+const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const nightDate = () => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return isoOf(d); };
+const diaryTime = () => { const h = new Date().getHours(); return h >= 16 || h < 4; };
+const diaryDone = () => store.get('brief.diary', '') === nightDate();
+function diaryForm(show) { $('diaryForm').classList.toggle('hidden', !show); $('diaryOut').classList.toggle('hidden', show); $('bDiarySave').classList.toggle('hidden', !show); }
+function openDiary() {
+  stopReading();
+  $('note').value = '';
+  $('diaryHint').textContent = 'Nothing is required. Say as much or as little as you like.'; $('diaryHint').classList.remove('err');
+  diaryForm(true); $('bDiaryBack').textContent = 'Back';
+  history.pushState({ screen: 'diary' }, '');
+  show('diary', 'note');
+}
+async function saveDiary(text) {
+  let ok = false, msg = '', d = {};
+  diaryForm(false);
+  $('diaryOut').innerHTML = `<div class="saved"><div class="spin"></div><div class="sub">Saving your note…</div></div>`;
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 15000);
+    const res = await fetch(DIARY_API, { method: 'POST', signal: ctrl.signal, body: new URLSearchParams({ k: KEY(), note: text, date: nightDate() }) });
+    clearTimeout(t);
+    d = await res.json().catch(() => ({ ok: false, error: `The server answered ${res.status}.` })); ok = !!d.ok; msg = d.error || '';
+  } catch (e) { msg = e.name === 'AbortError' ? 'That took too long.' : 'No connection.'; }
+  if (ok) {
+    store.set('brief.diary', d.date || nightDate());
+    $('diaryOut').innerHTML = `<div class="saved"><div class="tick">✓</div><div class="what">Note saved</div><div class="sub">for ${(d.date || nightDate()) === todayISO() ? 'tonight' : 'last night'}</div></div><div class="dsaid">${esc(text)}</div>`;
+    $('bDiaryBack').textContent = 'Done';
+    $('bDiarySave').textContent = 'Add more'; $('bDiarySave').classList.remove('hidden'); $('bDiarySave').dataset.more = '1';
+    setTimeout(() => $('bDiaryBack').focus(), 0);
+  } else {
+    $('diaryOut').innerHTML = `<div class="saved err"><div class="tick">!</div><div class="what">Not saved</div><div class="sub">${esc(msg || 'Try again.')}</div></div><div class="dsaid">Your words: ${esc(text)}</div>`;
+    $('bDiarySave').textContent = 'Try again'; $('bDiarySave').classList.remove('hidden'); $('bDiarySave').dataset.retry = text;
+    setTimeout(() => $('bDiarySave').focus(), 0);
+  }
+  return { ok, msg, date: d.date || nightDate() };
+}
+$('bDiaryBack').onclick = () => history.back();
+$('note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bDiarySave').click(); } });
+$('note').addEventListener('input', () => { if ($('diaryHint').classList.contains('err')) { $('diaryHint').textContent = 'Nothing is required. Say as much or as little as you like.'; $('diaryHint').classList.remove('err'); } });
+$('note').addEventListener('change', () => { if ($('note').value.trim()) $('bDiarySave').focus(); });   // dictation done -> ring on Save
+$('bDiarySave').onclick = () => {
+  const b = $('bDiarySave');
+  if (b.dataset.more) { delete b.dataset.more; b.textContent = 'Save note'; $('note').value = ''; $('bDiaryBack').textContent = 'Back'; diaryForm(true); $('note').focus(); return; }
+  if (b.dataset.retry != null) { const t = b.dataset.retry; delete b.dataset.retry; b.textContent = 'Save note'; saveDiary(t); return; }
+  const t = $('note').value.trim();
+  if (!t) {
+    $('diaryHint').textContent = 'Nothing to save yet. Pinch the box, say your note, then press Save note.';
+    $('diaryHint').classList.add('err'); $('note').focus(); return;
+  }
+  saveDiary(t);
+};
+
+
+/* ---------- ✕ Close on every screen (shared close.js: closes the app) ---------- */
+window.beforeGlassesClose = () => { stopReading(); stopPolling(); };
+document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => window.glassesClose());
+
+/* =====================================================================
+   One deck per menu item. A "group" is a list of sections; the card screen walks through them.
+   ===================================================================== */
+let brief = null, deck = [], at = 0, group = '';
+const GROUP_NAMES = { brief: 'Morning brief', picks: "Today's picks", music: 'Music picks', med: "Tonight's meditation", answer: 'Sally' };
+function sectionsFor(g) {
+  if (g === 'answer') return answerSections;
+  const p = brief ? brief.parsed : { sections: [] };
+  if (g === 'brief') return p.sections.filter(s => !s.tag);
+  if (g === 'med') { const m = p.sections.filter(s => s.tag === 'med'); return m.length ? m : [{ name: "Tonight's meditation", sub: '', tag: 'med', items: [{ kind: 'para', text: isPast() ? 'No meditation pick was saved for that day.' : "Tonight's meditation isn't in yet. It comes with the morning brief." }] }]; }
+  return p.sections.filter(s => s.tag === g);
+}
+function openGroup(g, startAt = 0) {
+  group = g;
+  deck = [];
+  sectionsFor(g).forEach((s, si) => s.items.forEach((it, ii) => deck.push({ si, ii, n: s.items.length, sec: s, it })));
+  deck.push({ end: true });
+  if (!$('card').classList.contains('active')) history.pushState({ screen: 'card', group: g }, '');
+  at = Math.max(0, Math.min(deck.length - 1, startAt));
+  renderCard();
+  show('card', $('bWatch') ? 'bWatch' : 'bNext');
+}
+function cardSpeech(c) {
+  if (c.end) return group === 'brief' ? (brief.parsed.signoff || "That's the brief.") : 'That is all. Back to the menu.';
+  const it = c.it;
+  const intro = c.ii === 0 ? c.sec.name + '. ' : '';
+  if (it.kind === 'para') return intro + plain(it.text);
+  if (it.kind === 'list') return intro + it.rows.map(r => `${r.head} ${r.detail}`).join('. ');
+  if (it.kind === 'pick') return intro + it.label + '. ' + it.text;
+  if (it.kind === 'video') return intro + 'Video. ' + it.title;
+  if (it.kind === 'music') return intro + it.label + '. ' + it.title + (it.by ? ', by ' + it.by : '') + (it.note ? '. ' + it.note : '');
+  if (it.kind === 'answer') return (c.ii === 0 ? 'Sally says. ' : '') + it.lines.join(' ');
+  return intro + it.head + '. ' + it.detail;
+}
+const spoken = s => s.replace(/\bC\$/g, 'Canadian $').replace(/—/g, ', ').replace(/\s+/g, ' ');
+
+/* ---------- screens + Back gesture (browser history) ---------- */
+function show(id, focusId) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  if (id !== 'wait') stopPolling(true);
+  if (focusId) setTimeout(() => { const el = $(focusId); el && el.focus(); }, 0);
+}
+window.addEventListener('popstate', e => {
+  stopReading();
+  const st = e.state || {};
+  if (st.screen === 'card' && st.group && deck.length) { renderCard(); show('card', 'bNext'); return; }
+  renderHome(); show('home', lastMenu || 'mBrief');
+});
+let lastMenu = '';
+
+/* ---------- home ---------- */
+function renderHome() {
+  const d = brief && brief.date ? new Date(brief.date + 'T12:00:00') : new Date();
+  const day = d.toLocaleDateString(undefined, { weekday: 'long' });
+  const dateLine = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const ds = (brief && brief.dates) || [];
+  const pos = brief ? ds.indexOf(brief.date) : -1;
+  const prevDay = pos > 0 ? ds[pos - 1] : '';
+  const nextDay = pos >= 0 && pos < ds.length - 1 ? ds[pos + 1] : '';
+  const stale = brief && !viewDate && brief.date && brief.date !== todayISO();
+  const p = brief ? brief.parsed : null;
+  const n = g => sectionsFor(g).reduce((t, s) => t + s.items.length, 0);
+  const ready = answersReady();
+  const note = !brief ? `<div class="note err">${esc(homeError || "Couldn't get today's brief.")}</div>`
+    : brief.offline ? `<div class="note err">Couldn't reach n8n (${esc(brief.why || 'no connection')}). Showing the saved copy.</div>`
+    : stale ? `<div class="note">Today's brief isn't in yet. This is the latest one.</div>`
+    : isPast() ? `<div class="note">${esc(dayName(brief.date))} · ▶ to go forward</div>` : '';
+  const hello = p && p.greeting ? p.greeting.split(/(?<=[.!?])\s/)[0] : 'Hi Karen.';
+  $('home').innerHTML = `
+    <div class="dayrow">
+      <button id="bPrevDay" aria-label="Earlier day" ${prevDay && !brief.offline ? '' : 'disabled'}>◀</button>
+      <div class="mid"><div class="kicker">Sally · ${esc(dateLine)}</div><div class="day">${esc(day)}</div></div>
+      <button id="bNextDay" aria-label="Later day" ${nextDay && !brief.offline ? '' : 'disabled'}>▶</button>
+    </div>
+    ${note}
+    <div class="hello">${esc(hello)}</div>
+    <div class="menu">
+      <button class="go" id="mAsk">💬 Ask Sally<small class="${ready ? 'new' : ''}">${ready ? `${ready} answer${ready > 1 ? 's' : ''} ready` : pending().length ? 'waiting for Sally…' : 'say a question'}</small></button>
+      <button id="mBrief" ${brief ? '' : 'disabled'}>☀️ Morning brief<small>${brief ? n('brief') + ' cards' : '—'}</small></button>
+      <button id="mPicks" ${brief ? '' : 'disabled'}>🍳 Today's picks<small>food · activity · exercise</small></button>
+      <button id="mMusic" ${brief ? '' : 'disabled'}>🎸 Music picks<small>guitar · sax · cymatics</small></button>
+      <button class="moon" id="mDiary">🌙 Diary note<small>${diaryDone() ? 'saved tonight ✓' : 'say it, Sally follows up'}</small></button>
+      <button id="mMed" ${brief ? '' : 'disabled'}>🧘 Meditation<small>tonight · tap to play</small></button>
+    </div>
+    <div class="row2">
+      ${brief && (stale || brief.offline) ? `<button id="bRefresh">↻ Refresh</button>` : `<button id="bListen" ${brief ? '' : 'disabled'}>🔊 Read the brief</button>`}
+      <button id="bCloseHome">✕ Close</button>
+    </div>`;
+  const menu = (id, fn) => { const b = $(id); if (b) b.onclick = () => { lastMenu = id; fn(); }; };
+  menu('mAsk', openAsk);
+  menu('mBrief', () => openGroup('brief'));
+  menu('mPicks', () => openGroup('picks'));
+  menu('mMusic', () => openGroup('music'));
+  menu('mDiary', openDiary);
+  menu('mMed', () => openGroup('med'));
+  $('bCloseHome').onclick = () => window.glassesClose();
+  if ($('bListen')) $('bListen').onclick = () => { lastMenu = 'mBrief'; openGroup('brief'); startReading(); };
+  if ($('bRefresh')) $('bRefresh').onclick = reload;
+  if (prevDay) $('bPrevDay').onclick = () => openDay(prevDay, 'bPrevDay');
+  if (nextDay) $('bNextDay').onclick = () => openDay(nextDay === ds[ds.length - 1] ? '' : nextDay, 'bNextDay');
+}
+
+/* ---------- one card ---------- */
+function renderCard() {
+  const c = deck[at];
+  const body = $('body');
+  const react = $('react');
+  react.hidden = true; react.innerHTML = ''; react.className = 'react';
+  if (c.end) {
+    $('secName').innerHTML = esc(GROUP_NAMES[group] || 'Done');
+    $('count').textContent = '';
+    $('dots').innerHTML = '';
+    body.innerHTML = `<div class="para" style="text-align:center">${esc(group === 'brief' ? (brief.parsed.signoff || "That's the brief.") : group === 'answer' ? "That's Sally's answer." : "That's all for now.")}</div>`;
+    $('bNext').textContent = '☰ Menu';
+    if (group === 'answer') {
+      react.innerHTML = `<button class="watch" id="bAskAgain">💬 Ask another</button>`; react.hidden = false;
+      $('bAskAgain').onclick = () => { history.back(); setTimeout(openAsk, 120); };
+    }
+  } else {
+    $('secName').innerHTML = esc(c.sec.name) + (c.sec.sub ? `<small>${esc(c.sec.sub)}</small>` : '');
+    $('count').textContent = `${c.ii + 1} / ${c.n}`;
+    $('dots').innerHTML = Array.from({ length: c.n }, (_, i) => `<i class="${i <= c.ii ? 'on' : ''}"></i>`).join('');
+    const it = c.it;
+    if (it.kind === 'para') body.innerHTML = `<div class="para">${inline(it.text)}</div>`;
+    else if (it.kind === 'answer') body.innerHTML = (it.head ? `<div class="head">${esc(it.head)}</div>` : '') + it.lines.map(l => `<div class="detail">${esc(l)}</div>`).join('');
+    else if (it.kind === 'list') body.innerHTML = `<div class="list">${it.rows.map(r => {
+        const dir = /\bdown\b/i.test(r.head) ? 'dn' : /\bup\b/i.test(r.head) ? 'up' : '';
+        return `<div><b class="${dir}">${esc(r.head)}</b><span>${esc(r.detail)}</span></div>`; }).join('')}</div>`;
+    else if (it.kind === 'pick') {
+      const was = rated[ratedKey(it)];
+      body.innerHTML = `<div class="pcat">${esc(it.label)}${was ? ` <small style="color:var(--dim);letter-spacing:0;text-transform:none">· rated ${esc(was)}</small>` : ''}</div><div class="head">${esc(it.text)}</div>`;
+      react.innerHTML = REACTIONS.map(([v, label], i) => `<button id="r${i}" data-r="${esc(v)}">${label}</button>`).join('');
+      react.hidden = false;
+      react.querySelectorAll('button').forEach(b => b.onclick = () => ratePick(it, b.dataset.r));
+    }
+    else if (it.kind === 'video') {
+      body.innerHTML = `<div class="pcat">Video</div><div class="head">${esc(it.title)}</div>${it.link ? '' : `<div class="detail">No link for this one today.</div>`}`;
+      if (it.link) { react.innerHTML = `<button class="watch" id="bWatch">▶ Watch in Tube</button>`; react.hidden = false; $('bWatch').onclick = () => openVideo(it); }
+    }
+    else if (it.kind === 'music') {
+      const done = musicDone[doneKey(it)];
+      body.innerHTML = `<div class="pcat">${esc(it.label)}${done ? ` <small style="color:var(--up);letter-spacing:0;text-transform:none">· done tonight</small>` : ''}</div>`
+        + `<div class="head">${esc(it.title)}</div>`
+        + (it.by ? `<div class="detail">by ${esc(it.by)}</div>` : '')
+        + (it.note ? `<div class="detail">${esc(it.note)}</div>` : '');
+      const canDone = it.date === todayISO();   // Music Log stamps today's date, so older days are look-and-play only
+      react.className = canDone && it.link ? 'react two' : 'react';
+      react.innerHTML = (it.link ? `<button class="watch" id="bWatch">▶ Play</button>` : '') + (canDone ? `<button id="bDone">✓ Done</button>` : '');
+      react.hidden = !react.innerHTML;
+      if (it.link) $('bWatch').onclick = () => openVideo(it);
+      if (canDone) $('bDone').onclick = () => markMusicDone(it);
+    }
+    else body.innerHTML = `<div class="head">${esc(it.head)}</div>${it.detail ? `<div class="detail">${inline(it.detail)}</div>` : ''}`;
+    if ((it.kind === 'para' || it.kind === 'story') && it.link) {   // a video named in the text (meditation, exercise…)
+      react.innerHTML = `<button class="watch" id="bWatch">▶ ${/meditation/i.test(c.sec.name) ? 'Play meditation' : 'Watch in Tube'}</button>`; react.hidden = false;
+      $('bWatch').onclick = () => openVideo({ link: it.link, title: it.vtitle || it.head || c.sec.name });
+    }
+    const nxt = deck[at + 1];
+    $('bNext').textContent = nxt && !nxt.end && nxt.si !== c.si ? `${nxt.sec.name} ▶` : 'Next ▶';
+  }
+  $('bPrev').disabled = at === 0;
+  fit();
+  setTimeout(() => {
+    if (!$('card').classList.contains('active')) return;
+    if ($('bWatch') && !reading) { $('bWatch').focus(); return; }
+    const a = document.activeElement;
+    if (!a || a === document.body || !a.isConnected || a.offsetParent === null || a.disabled) $('bNext').focus();
+  }, 0);
+}
+// Shrink text until the card fits the display, so nothing needs scrolling.
+function fit() {
+  const body = $('body');
+  const sizes = { head: [7, 4.6], detail: [4.8, 3.6], para: [5.2, 3.6], list: [4.6, 3.4] };
+  const els = [...body.querySelectorAll('.head,.detail,.para,.list')];
+  let step = 0;
+  const apply = () => els.forEach(el => { const k = el.className.split(' ')[0]; const [hi, lo] = sizes[k]; el.style.fontSize = `calc(var(--u) * ${Math.max(lo, hi - step * 0.3)})`; });
+  apply();
+  while (body.scrollHeight > body.clientHeight + 2 && step < 14) { step++; apply(); }
+}
+
+$('bNext').onclick = () => { if (saving) return; if (deck[at].end) { history.back(); return; } stopReading(); at++; renderCard(); };
+$('bPrev').onclick = () => { if (saving) return; if (at > 0) { stopReading(); at--; renderCard(); } };
+
+/* ---------- arrow keys move the yellow focus ring to the nearest button in that direction; Enter presses it ---------- */
+document.addEventListener('keydown', e => {
+  const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!dir) return;
+  const scr = document.querySelector('.screen.active');
+  const btns = scr ? [...scr.querySelectorAll('button, input')].filter(b => !b.disabled && b.offsetParent !== null) : [];
+  if (!btns.length) return;
+  e.preventDefault();
+  const cur = btns.includes(document.activeElement) ? document.activeElement : null;
+  if (!cur) { btns[btns.length - 1].focus(); return; }
+  const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  // Prefer buttons inside a 45° cone in that direction (same row for left/right), nearest first.
+  const cand = btns.filter(b => b !== cur).map(b => {
+    const q = b.getBoundingClientRect(), dx = q.left + q.width / 2 - cx, dy = q.top + q.height / 2 - cy;
+    const along = dx * dir[0] + dy * dir[1], perp = Math.abs(dx * dir[1] + dy * dir[0]);
+    return { b, along, perp, score: along + 4 * perp };   // strongly prefer the same row / column
+  }).filter(c => c.along > 1);
+  const pool = cand.some(c => c.perp <= c.along) ? cand.filter(c => c.perp <= c.along) : cand;
+  pool.sort((a, b) => a.score - b.score);
+  if (pool[0]) pool[0].b.focus();
+});
+
+/* ---------- read aloud (the glasses have one built-in voice) ---------- */
+let reading = false;
+const canSpeak = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+if (!canSpeak) $('bRead').style.visibility = 'hidden';
+function speakCard() {
+  if (!reading) return;
+  const u = new SpeechSynthesisUtterance(spoken(cardSpeech(deck[at])));
+  u.lang = 'en-US'; u.rate = 1.0;
+  u.onend = () => { if (!reading) return; if (deck[at].end) { stopReading(); return; } at++; renderCard(); setTimeout(speakCard, 350); };
+  u.onerror = () => stopReading();
+  speechSynthesis.speak(u);
+}
+function startReading() {
+  if (!canSpeak) return;
+  reading = true; $('bRead').classList.add('on'); $('bRead').textContent = '■ Stop';
+  speechSynthesis.cancel(); setTimeout(speakCard, 150);
+}
+function stopReading() {
+  if (!reading) return;
+  reading = false; $('bRead').classList.remove('on'); $('bRead').textContent = '🔊 Read';
+  try { speechSynthesis.cancel(); } catch (e) {}
+}
+$('bRead').onclick = () => reading ? stopReading() : startReading();
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stopReading(); stopPolling(true); } });
+
+/* =====================================================================
+   Ask Sally: question -> n8n -> "Ask Sally" tab (asked_at, question, status, answered_at, answer).
+   Sally answers in the sheet; the app checks gently (every 20 s, for 3 min, only while this screen is open),
+   then shows the answer as short cards. Unanswered questions stay queued; Sally folds them into the next brief.
+   ===================================================================== */
+const POLL_MS = 20000, POLL_TRIES = 9;
+const pending = () => store.get('sally.pending', []);          // [{id, q, asked_at}]
+const savePending = list => store.set('sally.pending', list.slice(-10));
+const answers = () => store.get('sally.answers', []);          // [{id, q, answer, answered_at, seen}]
+const saveAnswers = list => store.set('sally.answers', list.slice(-10));
+const answersReady = () => answers().filter(a => !a.seen).length;
+let answerSections = [];
+let pollT = null, pollTries = 0, pollId = '';
+
+async function call(url, opts, ms) {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, Object.assign({ signal: ctrl.signal, cache: 'no-store' }, opts));
+    if (r.status === 404) return { ok: false, notBuilt: true, error: "Ask Sally isn't switched on yet in n8n." };
+    return await r.json().catch(() => ({ ok: false, error: `The server answered ${r.status}.` }));
+  } catch (e) { return { ok: false, error: e.name === 'AbortError' ? 'That took too long.' : 'No connection.' }; }
+  finally { clearTimeout(t); }
+}
+function openAsk() {
+  stopReading();
+  const unseen = answers().filter(a => !a.seen);
+  if (unseen.length) { showAnswer(unseen[unseen.length - 1]); return; }   // an answer landed while away: show it first
+  $('q').value = '';
+  $('askHint').textContent = pending().length ? `Still waiting on: "${pending()[pending().length - 1].q.slice(0, 60)}". You can ask another.` : 'Say your question, then press Ask.';
+  $('askHint').classList.remove('err');
+  $('bAskLast').disabled = !answers().length && !pending().length;
+  $('bAskLast').textContent = pending().length && !answers().length ? 'Waiting…' : 'Last answer';
+  history.pushState({ screen: 'ask' }, '');
+  show('ask', 'q');
+}
+$('bAskBack').onclick = () => history.back();
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('bAskSend').click(); } });
+$('q').addEventListener('change', () => { if ($('q').value.trim()) $('bAskSend').focus(); });   // dictation done -> ring on Ask
+$('q').addEventListener('input', () => { if ($('askHint').classList.contains('err')) { $('askHint').textContent = 'Say your question, then press Ask.'; $('askHint').classList.remove('err'); } });
+$('bAskLast').onclick = () => {
+  const a = answers(); const p = pending();
+  if (p.length && (!a.length || p[p.length - 1].asked_at > a[a.length - 1].answered_at)) { thinking(p[p.length - 1], true); return; }
+  if (a.length) showAnswer(a[a.length - 1]);
+};
+$('bAskSend').onclick = async () => {
+  const q = $('q').value.trim();
+  if (!q) { $('askHint').textContent = 'Nothing to ask yet. Pinch the box, say your question, then press Ask.'; $('askHint').classList.add('err'); $('q').focus(); return; }
+  $('bAskSend').disabled = true; $('askHint').textContent = 'Sending to Sally…'; $('askHint').classList.remove('err');
+  const d = await call(ASK_API, { method: 'POST', body: new URLSearchParams({ k: KEY(), question: q }) }, 15000);
+  $('bAskSend').disabled = false;
+  if (!d.ok || !d.id) { $('askHint').textContent = 'Not sent: ' + (d.error || 'try again.'); $('askHint').classList.add('err'); return; }
+  const item = { id: String(d.id), q, asked_at: d.asked_at || new Date().toISOString() };
+  savePending(pending().concat(item));
+  thinking(item, true);
+};
+function thinking(item, replace) {
+  $('thinkBox').innerHTML = `<div class="spin slow"></div><div class="what">Sally's thinking…</div><div class="q">“${esc(item.q)}”</div>
+    <div class="sub" id="pollNote">I'll check for her answer every 20 seconds while this screen is open.</div>`;
+  if (replace) history.replaceState({ screen: 'wait' }, ''); else history.pushState({ screen: 'wait' }, '');
+  show('wait', 'bWaitMenu');
+  pollId = item.id; pollTries = 0; checkAnswer();
+}
+function stopPolling(quiet) { clearTimeout(pollT); pollT = null; if (!quiet) pollId = ''; }
+async function checkAnswer() {
+  clearTimeout(pollT);
+  if (!pollId || !$('wait').classList.contains('active') || document.hidden) return;
+  pollTries++;
+  const item = pending().find(p => p.id === pollId);
+  if (!item) return;
+  const d = await call(`${ANSWER_API}?k=${encodeURIComponent(KEY())}&id=${encodeURIComponent(pollId)}&t=${Date.now()}`, {}, 12000);
+  if (!$('wait').classList.contains('active')) return;
+  if (d.ok && d.status === 'answered' && String(d.answer || '').trim()) {
+    const a = { id: item.id, q: item.q, answer: String(d.answer), answered_at: d.answered_at || new Date().toISOString(), seen: false };
+    savePending(pending().filter(p => p.id !== item.id)); saveAnswers(answers().filter(x => x.id !== a.id).concat(a));
+    history.back(); setTimeout(() => showAnswer(a), 150);
+    return;
+  }
+  if (pollTries >= POLL_TRIES) {
+    $('thinkBox').innerHTML = `<div class="what" style="font-size:calc(var(--u)*5.6)">No answer yet</div><div class="q">“${esc(item.q)}”</div>
+      <div class="sub">Your question stays in Sally's queue. She'll answer in the next morning brief or in chat. I'll look again next time you open Sally.</div>`;
+    return;
+  }
+  const n = $('pollNote'); if (n) n.textContent = d.ok ? `Still waiting · checked ${pollTries} of ${POLL_TRIES} times` : `Couldn't check (${d.error}). Trying again shortly.`;
+  pollT = setTimeout(checkAnswer, POLL_MS);
+}
+$('bWaitMenu').onclick = () => history.back();
+$('bWaitCheck').onclick = () => { if (!pollId) { const p = pending(); if (!p.length) return; pollId = p[p.length - 1].id; } pollTries = Math.max(0, pollTries - 1);
+  const item = pending().find(p => p.id === pollId); if (item) { thinking(item, true); } };
+// On opening Sally: one quiet check per waiting question (no repeated polling in the background — battery first).
+async function checkPendingOnce() {
+  const list = pending(); if (!list.length || !KEY()) return;
+  let got = 0;
+  for (const item of list) {
+    const d = await call(`${ANSWER_API}?k=${encodeURIComponent(KEY())}&id=${encodeURIComponent(item.id)}&t=${Date.now()}`, {}, 12000);
+    if (d.ok && d.status === 'answered' && String(d.answer || '').trim()) {
+      savePending(pending().filter(p => p.id !== item.id));
+      saveAnswers(answers().filter(x => x.id !== item.id).concat({ id: item.id, q: item.q, answer: String(d.answer), answered_at: d.answered_at || '', seen: false }));
+      got++;
+    }
+  }
+  if (got && $('home').classList.contains('active')) { renderHome(); show('home', 'mAsk'); }
+}
+// Sally's answer as cards: a short headline first, then 2–4 short lines per card.
+function answerCards(text) {
+  const clean = String(text).replace(/\r/g, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#+\s*/gm, '').trim();
+  const lines = [];
+  for (const raw of clean.split('\n')) {
+    const l = raw.replace(/^[-*•]\s+/, '').trim(); if (!l) continue;
+    l.split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/).forEach(s => { s = s.trim(); if (s) lines.push(s); });
+  }
+  if (!lines.length) return [{ kind: 'answer', head: '(empty answer)', lines: [] }];
+  const cards = [];
+  const head = lines.shift();
+  cards.push({ kind: 'answer', head, lines: lines.splice(0, lines.length && lines[0].length + head.length < 160 ? 2 : 1) });
+  while (lines.length) {
+    const take = []; let len = 0;
+    while (lines.length && take.length < 4 && (take.length < 2 || len + lines[0].length < 220)) { len += lines[0].length; take.push(lines.shift()); }
+    cards.push({ kind: 'answer', head: '', lines: take });
+  }
+  return cards;
+}
+function showAnswer(a) {
+  saveAnswers(answers().map(x => x.id === a.id ? Object.assign({}, x, { seen: true }) : x));
+  answerSections = [{ name: 'Sally', sub: a.q.length > 34 ? a.q.slice(0, 32) + '…' : a.q, items: answerCards(a.answer) }];
+  if ($('ask').classList.contains('active')) history.replaceState({ screen: 'home' }, '');
+  openGroup('answer');
+}
+
+/* =====================================================================
+   Load the brief (and that day's picks + music) from n8n. Previous days: ◀ / ▶ on Home.
+   ===================================================================== */
+let homeError = '';
+function reload() { delete briefCache[viewDate || 'latest']; $('home').innerHTML = `<div class="msg"><div class="spin"></div>Getting today's brief…</div>`; load(); }
+async function openDay(day, focusId) {
+  stopReading();
+  viewDate = day;
+  if (briefCache[day || 'latest']) { useBrief(briefCache[day || 'latest']); show('home', focusId); fixFocus(focusId); return; }
+  $('home').innerHTML = `<div class="msg"><div class="spin"></div>Getting ${day ? esc(dayName(day).toLowerCase() === 'yesterday' ? "yesterday's" : dayName(day) + "'s") : "today's"} brief…</div>`;
+  await load();
+  fixFocus(focusId);
+}
+function fixFocus(id) { setTimeout(() => { const b = $(id); if (b && !b.disabled) b.focus(); else { const o = $(id === 'bPrevDay' ? 'bNextDay' : 'bPrevDay'); (o && !o.disabled ? o : $('mBrief')).focus(); } }, 0); }
+function useBrief(d) {
+  brief = Object.assign({}, d);
+  brief.parsed = parseBrief(brief.full_text || brief.news_summary || '');
+  brief.parsed.sections.forEach(s => { if (/meditation/i.test(s.name)) s.tag = 'med'; });
+  addPicks(brief.parsed, brief.picks);
+  brief.parsed.sections.forEach(s => { if (s.name === 'Daily Picks' && !s.tag) { s.tag = 'picks'; s.name = "Today's picks"; } });
+  addMusic(brief.parsed, brief.music);
+  brief.parsed.sections.forEach(s => { if (s.name === 'Evening Music' && !s.tag) { s.tag = 'music'; s.name = 'Music picks'; } });
+  renderHome();
+}
+async function load() {
+  if (!KEY()) { $('home').innerHTML = `<div class="msg">This copy has no key.<br>Add Sally on the glasses using the full address that ends in ?k=…</div><button id="bCloseNoKey" style="margin-top:auto">✕ Close</button>`; $('bCloseNoKey').onclick = () => window.glassesClose(); return; }
+  const get = async ms => {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(`${API}?k=${encodeURIComponent(KEY())}${viewDate ? '&date=' + viewDate : ''}&t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
+      const d = await r.json().catch(() => ({ ok: false, error: `The server answered ${r.status}.` }));
+      if (!d.ok) { const e = new Error(d.error || 'No brief came back.'); e.fatal = r.status === 403; throw e; }
+      return d;
+    } catch (e) { if (e.name === 'AbortError') throw new Error('took too long'); throw e; }
+    finally { clearTimeout(t); }
+  };
+  try {
+    let d;
+    try { d = await get(12000); } catch (e) { if (e.fatal) throw e; d = await get(25000); }
+    briefCache[viewDate || 'latest'] = d;
+    if (!viewDate) store.set('sally.last', d);
+    brief = d;
+  } catch (e) {
+    if (viewDate && !e.fatal) {
+      $('home').innerHTML = `<div class="msg">Couldn't get that day.<br>${esc(e.message)}</div><button class="go" id="bRetry">◀ Back to the latest</button>`;
+      $('bRetry').onclick = () => openDay('', 'mBrief'); $('bRetry').focus(); return;
+    }
+    const saved = store.get('sally.last', null) || store.get('brief.last', null);
+    if (!saved || e.fatal) { brief = null; homeError = "Couldn't get the brief (" + e.message + ').'; renderHome(); show('home', 'mAsk'); return; }
+    brief = Object.assign({}, saved, { offline: true, why: e.message });
+  }
+  useBrief(brief); show('home', lastMenu || 'mBrief');
+}
+
+/* ---------- voice tools for Meta AI (WebMCP; optional — everything also works by swipe and pinch) ---------- */
+const reply = text => ({ content: [{ type: 'text', text }] });
+const TOOLS = [
+  { name: 'ask_sally', description: "Send Karen's question to Sally (her own assistant). The answer arrives later as cards in this app.",
+    inputSchema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] },
+    execute: async ({ question }) => { const q = String(question || '').trim(); if (!q) return reply('Say the question.');
+      if (!$('ask').classList.contains('active')) openAsk(); $('q').value = q; await $('bAskSend').onclick(); return reply('Sent to Sally. The answer will show here.'); } },
+  { name: 'save_diary_note', description: "Save a free-form diary note for tonight, in Karen's own words.",
+    inputSchema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
+    execute: async ({ note }) => { const t = String(note || '').trim(); if (!t) return reply('Say the note.');
+      if (!$('diary').classList.contains('active')) { history.pushState({ screen: 'diary' }, ''); show('diary'); }
+      const r = await saveDiary(t); return reply(r.ok ? 'Saved to your diary.' : 'Not saved: ' + r.msg); } },
+  { name: 'read_brief', description: "Read today's morning brief aloud, card by card.", inputSchema: { type: 'object', properties: {} },
+    execute: async () => { if (!brief) return reply('The brief has not loaded.'); openGroup('brief'); startReading(); return reply('Reading the brief.'); } },
+  { name: 'stop_reading', description: 'Stop reading aloud.', inputSchema: { type: 'object', properties: {} }, execute: async () => { stopReading(); return reply('Stopped.'); } }
+];
+(function registerVoiceTools() {
+  const mc = document.modelContext || navigator.modelContext;
+  if (!mc || typeof mc.registerTool !== 'function') return;
+  for (const t of TOOLS) { try { const p = mc.registerTool(t); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+})();
+
+history.replaceState({ screen: 'home' }, '');
+load().then(checkPendingOnce);
+</script>
+</body>
+</html>
