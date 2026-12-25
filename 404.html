@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Not found</title>
+<style>
+  /* GitHub Pages shows this for any address it can't find. Its own 404 page is bright white, which floods the glasses' display.
+     Addresses are case-sensitive (…/Sally/ is not …/sally/), so first try the same address in lower case, keeping ?k=… */
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 6vmin; box-sizing: border-box; gap: 4vmin; }
+  h1 { font-size: 7vmin; margin: 0; }
+  p { font-size: 4.4vmin; line-height: 1.4; color: #a9b7be; margin: 0; }
+  code { color: #ffd84a; word-break: break-all; }
+</style>
+<script>
+  (function () {
+    var apps = ['sally', 'brief', 'claude', 'coach', 'hiit', 'intuition', 'kitchen', 'reader', 'songbook', 'surprise', 'tilt-test', 'todo', 'tube', 'tv'];
+    var base = '/glasses-apps/';
+    var path = location.pathname;
+    if (path.toLowerCase().indexOf(base) !== 0) return;
+    var rest = path.slice(base.length).replace(/^\/+/, '');
+    var first = rest.split('/')[0].toLowerCase();
+    if (apps.indexOf(first) < 0) return;
+    var fixed = base + rest.toLowerCase();
+    if (!/\.html?$/.test(fixed) && !/\/$/.test(fixed)) fixed += '/';
+    if (fixed !== path) location.replace(fixed + location.search + location.hash);
+  })();
+</script>
+</head>
+<body>
+<main>
+  <h1>Address not found</h1>
+  <p>Check the web app's address in the Meta AI app. It must be all lower case, for example<br><code>…/glasses-apps/sally/?k=…</code></p>
+</main>
+</body>
+</html>
