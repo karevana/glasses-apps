@@ -186,8 +186,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 // Same key as the Morning Brief (same origin), so if the brief already knows it, Sally does too.
-(() => { const k = new URLSearchParams(location.search).get('k'); if (k) store.set('brief.key', k); })();
-const KEY = () => store.get('brief.key', '');
+// A placeholder copied from the notes (?k=PRIVATE_KEY, KEY, …) must never replace the real key saved on this device.
+const isPlaceholderKey = k => !k || /^(private[_-]?key|your[_-]?key|key|xxx+|\.\.\.|…)$/i.test(String(k).trim()) || /[<>…]|PRIVATE/i.test(String(k));
+(() => { const k = new URLSearchParams(location.search).get('k'); if (k && !isPlaceholderKey(k)) store.set('brief.key', k); })();
+const KEY = () => { const k = store.get('brief.key', ''); return isPlaceholderKey(k) ? '' : k; };
 const pad = n => String(n).padStart(2, '0');
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 let viewDate = '';                 // '' = newest; or a YYYY-MM-DD picked with ◀ / ▶ on Home
