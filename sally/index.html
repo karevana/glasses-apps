@@ -658,7 +658,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sto
    Sally answers in the sheet; the app checks gently (every 20 s, for 3 min, only while this screen is open),
    then shows the answer as short cards. Unanswered questions stay queued; Sally folds them into the next brief.
    ===================================================================== */
-const POLL_MS = 20000, POLL_TRIES = 9;
+// Sally usually answers in ~5 s: check at 5, 10, 15 and 25 s, then every 20 s, for about 3 minutes in all.
+const POLL_GAPS = [5000, 5000, 5000, 10000, 20000, 20000, 20000, 20000, 20000, 20000, 20000, 20000], POLL_TRIES = POLL_GAPS.length;
 const pending = () => store.get('sally.pending', []);          // [{id, q, asked_at}]
 const savePending = list => store.set('sally.pending', list.slice(-10));
 const answers = () => store.get('sally.answers', []);          // [{id, q, answer, answered_at, seen}]
@@ -712,10 +713,10 @@ $('bAskSend').onclick = async () => {
 };
 function thinking(item, replace) {
   $('thinkBox').innerHTML = `<div class="spin slow"></div><div class="what">Sally's thinking…</div><div class="q">“${esc(item.q)}”</div>
-    <div class="sub" id="pollNote">I'll check for her answer every 20 seconds while this screen is open.</div>`;
+    <div class="sub" id="pollNote">Usually about 5 seconds.</div>`;
   if (replace) history.replaceState({ screen: 'wait' }, ''); else history.pushState({ screen: 'wait' }, '');
   show('wait', 'bWaitMenu');
-  pollId = item.id; pollTries = 0; checkAnswer();
+  pollId = item.id; pollTries = 0; clearTimeout(pollT); pollT = setTimeout(checkAnswer, POLL_GAPS[0]);
 }
 function stopPolling(quiet) { clearTimeout(pollT); pollT = null; if (!quiet) pollId = ''; }
 async function checkAnswer() {
@@ -737,8 +738,8 @@ async function checkAnswer() {
       <div class="sub">Your question stays in Sally's queue. She'll answer in the next morning brief or in chat. I'll look again next time you open Sally.</div>`;
     return;
   }
-  const n = $('pollNote'); if (n) n.textContent = d.ok ? `Still waiting · checked ${pollTries} of ${POLL_TRIES} times` : `Couldn't check (${d.error}). Trying again shortly.`;
-  pollT = setTimeout(checkAnswer, POLL_MS);
+  const n = $('pollNote'); if (n) n.textContent = d.ok ? (pollTries < 4 ? 'Almost there…' : `Still waiting · checked ${pollTries} times`) : `Couldn't check (${d.error}). Trying again shortly.`;
+  pollT = setTimeout(checkAnswer, POLL_GAPS[pollTries] || 20000);
 }
 $('bWaitMenu').onclick = () => history.back();
 $('bWaitCheck').onclick = () => { if (!pollId) { const p = pending(); if (!p.length) return; pollId = p[p.length - 1].id; } pollTries = Math.max(0, pollTries - 1);
