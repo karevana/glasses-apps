@@ -484,6 +484,7 @@ function renderHome() {
   const n = g => sectionsFor(g).reduce((t, s) => t + s.items.length, 0);
   const ready = answersReady();
   const note = !brief ? `<div class="note err">${esc(homeError || "Couldn't get today's brief.")}</div>`
+    : brief.updating ? `<div class="note">Getting the newest brief…</div>`
     : brief.offline ? `<div class="note err">Couldn't reach n8n (${esc(brief.why || 'no connection')}). Showing the saved copy.</div>`
     : stale ? `<div class="note">Today's brief isn't in yet. This is the latest one.</div>`
     : isPast() ? `<div class="note">${esc(dayName(brief.date))} · ▶ to go forward</div>` : '';
@@ -806,6 +807,9 @@ function useBrief(d) {
 }
 async function load() {
   if (!KEY()) { $('home').innerHTML = `<div class="msg">This copy has no key.<br>Add Sally on the glasses using the full address that ends in ?k=…</div><button id="bCloseNoKey" style="margin-top:auto">✕ Close</button>`; $('bCloseNoKey').onclick = () => window.glassesClose(); return; }
+  // Show the copy saved on the glasses straight away (Sally's or the Morning Brief's), then swap in the fresh one.
+  const quick = !viewDate && !brief ? (store.get('sally.last', null) || store.get('brief.last', null)) : null;
+  if (quick) { useBrief(Object.assign({}, quick, { updating: true })); show('home', lastMenu || 'mBrief'); }
   const get = async ms => {
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), ms);
     try {
@@ -831,7 +835,11 @@ async function load() {
     if (!saved || e.fatal) { brief = null; homeError = "Couldn't get the brief (" + e.message + ').'; renderHome(); show('home', 'mAsk'); return; }
     brief = Object.assign({}, saved, { offline: true, why: e.message });
   }
-  useBrief(brief); show('home', lastMenu || 'mBrief');
+  // Fresh copy in: redraw Home without moving the ring; if Karen is already inside a card or screen, leave her there.
+  const onHome = $('home').classList.contains('active');
+  const focusId = onHome && document.activeElement && document.activeElement.id;
+  useBrief(brief);
+  if (onHome || !quick) show('home', focusId || lastMenu || 'mBrief');
 }
 
 /* ---------- voice tools for Meta AI (WebMCP; optional — everything also works by swipe and pinch) ---------- */
